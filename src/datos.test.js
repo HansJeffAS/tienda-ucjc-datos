@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import mod from './index.js';
 
 describe('ucjc-pedidos (Datos A)', () => {
@@ -173,5 +173,68 @@ describe('ucjc-pedidos (Datos A)', () => {
     expect(filas).toHaveLength(2);
     expect(filas[0].querySelectorAll('td')[0].textContent).toBe('Camiseta');
     expect(filas[0].querySelectorAll('td')[1].textContent).toBe('2');
+  });
+
+  it('muestra la moneda por defecto y la actualiza según ucjc:descubrimiento:moneda-cambiada@1', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    expect(el.shadowRoot.querySelector('[data-moneda]').textContent).toContain('EUR');
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:descubrimiento:moneda-cambiada@1', {
+        detail: {
+          moneda: 'USD',
+          momento: '2026-12-10T10:00:00Z',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    expect(el.shadowRoot.querySelector('[data-moneda]').textContent).toContain('USD');
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:descubrimiento:moneda-cambiada@1', {
+        detail: {},
+      })
+    );
+    await Promise.resolve();
+
+    expect(el.shadowRoot.querySelector('[data-moneda]').textContent).toContain('EUR');
+  });
+
+  it('usa window.ucjcCampus v1 para suscribirse y limpia las escuchas en disconnectedCallback', () => {
+    const desuscribir = vi.fn();
+    const handlers = {};
+    window.ucjcCampus = {
+      version: '1',
+      escuchar: vi.fn((evento, manejador) => {
+        handlers[evento] = manejador;
+        return desuscribir;
+      }),
+    };
+
+    try {
+      const el = document.createElement('ucjc-pedidos');
+      document.body.appendChild(el);
+
+      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(5);
+      expect(Object.keys(handlers)).toEqual([
+        'ucjc:compra:pedido-confirmado@1',
+        'ucjc:compra:pedido-confirmado@2',
+        'ucjc:identidad:sesion-cambiada@1',
+        'ucjc:descubrimiento:campana-cambiada@1',
+        'ucjc:descubrimiento:moneda-cambiada@1',
+      ]);
+
+      handlers['ucjc:descubrimiento:moneda-cambiada@1']({ detail: { moneda: 'USD' } });
+      expect(el.shadowRoot.querySelector('[data-moneda]').textContent).toContain('USD');
+
+      expect(desuscribir).not.toHaveBeenCalled();
+      el.remove();
+      expect(desuscribir).toHaveBeenCalledTimes(5);
+    } finally {
+      delete window.ucjcCampus;
+    }
   });
 });

@@ -2,6 +2,7 @@ const EVT_PED = 'ucjc:compra:pedido-confirmado@1';
 const EVT_PED2 = 'ucjc:compra:pedido-confirmado@2'
 const EVT_SES = 'ucjc:identidad:sesion-cambiada@1';
 const EVT_CAMP = 'ucjc:descubrimiento:campana-cambiada@1';
+const EVT_MON = 'ucjc:descubrimiento:moneda-cambiada@1';
 
 // Evitamos romper la estructura y la inyección de código convirtiendo los caracteres especiales en entidades HTML al recibir dato de EVT_CAMP.
 const esc = (v) =>
@@ -25,6 +26,8 @@ const css = `
   .meta { color:var(--ucjc-panel, #fbfcfb); font-size:.85rem; margin:0 0 var(--ucjc-space, 0.75rem); }
   /* Etiqueta tipo píldora de la campaña global; color-mix crea fondo y borde semitransparentes */
   .campana-activa { color:var(--ucjc-panel, #fbfcfb); font-size:.85rem; margin:-.25rem 0 var(--ucjc-space, 0.75rem); display:inline-block; background:color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 16%, transparent); border:1px solid color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 35%, transparent); border-radius:999px; padding:.15rem .65rem; }
+  /* Etiqueta tipo píldora de la moneda; color-mix crea fondo y borde semitransparentes */
+  .moneda-activa { color:var(--ucjc-panel, #fbfcfb); font-size:.85rem; margin:-.25rem 0 var(--ucjc-space, 0.75rem); display:inline-block; background:color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 16%, transparent); border:1px solid color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 35%, transparent); border-radius:999px; padding:.15rem .65rem; }
   /* Lista de pedidos sin viñetas ni sangría por defecto */
   ul { margin:.3rem 0; padding-left:0; list-style:none; }
   /* Tarjeta individual de cada pedido dentro de la lista */
@@ -43,12 +46,12 @@ const css = `
   .productos-tabla { width:100%; border-collapse:collapse; margin:.5rem 0 .3rem; font-size:.85rem; color:var(--ucjc-ink, #1a242c); border-top:1px dashed var(--ucjc-brand, #0b3d4a); }
   /* Espaciado interno y línea divisoria inferior de cada celda y encabezado */
   .productos-tabla th, .productos-tabla td { padding:.4rem .5rem; border-bottom:1px solid var(--ucjc-mist, #e6ece8); }
-  /* Encabezados de la tabla (Producto, Cantidad, Precio) */
+  /* Encabezados de la tabla */
   .productos-tabla th { background:var(--ucjc-fog, #f3f6f4); color:var(--ucjc-brand, #0b3d4a); font-weight:600; text-align:left; }
-  /* Centra la 2.ª columna (Cantidad) */
-  .productos-tabla th:nth-child(2), .productos-tabla td:nth-child(2) { text-align:center; }
-  /* Alinea a la derecha la 3.ª columna (Precio del Producto) */
-  .productos-tabla th:nth-child(3), .productos-tabla td:nth-child(3) { text-align:right; }
+  /* Centra la 3.ª columna (moneda) */
+  .productos-tabla th:nth-child(3), .productos-tabla td:nth-child(3) { text-align:center; }
+  /* Alinea a la derecha la 4.ª columna (Precio del Producto) */
+  .productos-tabla th:nth-child(4), .productos-tabla td:nth-child(4) { text-align:right; }
   /* Aviso en cursiva cuando un pedido no tiene líneas de producto */
   .sin-productos { font-size:.85rem; color:var(--ucjc-muted, #5a6a76); margin:.4rem 0; font-style:italic; }
   /* Fecha de creación del pedido al pie del desplegable */
@@ -61,6 +64,7 @@ class UcjcPedidos extends HTMLElement {
   #email = null;
   #mostrarCampana = true;
   #campana = null;
+  #moneda = { moneda: 'EUR'};
   #quitarEscuchas = [];
   #agruparLineas(lineas) {
     if (!Array.isArray(lineas)) return []; // Evitamos errores si no es un array (null, undefined, etc.)
@@ -128,6 +132,15 @@ class UcjcPedidos extends HTMLElement {
     this.#pintar();
   };
 
+  #onMon = (e) => {
+    const d = e.detail || {};
+    this.#moneda = {
+      moneda: d.moneda || 'EUR',
+      momento: d.momento ?? null,
+    };
+    this.#pintar();
+  };
+
   #escuchar(evento, manejador) {
     if (window.ucjcCampus?.version === '1') {
       return window.ucjcCampus.escuchar(evento, manejador);
@@ -147,6 +160,7 @@ class UcjcPedidos extends HTMLElement {
       this.#escuchar(EVT_PED2, this.#onPed),
       this.#escuchar(EVT_SES, this.#onSes),
       this.#escuchar(EVT_CAMP, this.#onCamp),
+      this.#escuchar(EVT_MON, this.#onMon),
     ];
     this.#pintar();
   }
@@ -178,17 +192,19 @@ class UcjcPedidos extends HTMLElement {
                       <tr>
                         <th>Producto</th>
                         <th>Cantidad</th>
+                        <th>Moneda</th>
                         <th>Precio del Producto</th>
                       </tr>
                     </thead>
                     <tbody>
                       ${p.lineas
                         .map(
-                          (l) => `
+                          (items) => `
                         <tr>
-                          <td>${esc(l.nombre) || '—'}</td>
-                          <td>${l.cantidad ?? 1}</td>
-                          <td>${Number(l.precio || 0).toFixed(2)} ${esc(p.moneda)}</td>
+                          <td>${esc(items.nombre) || '—'}</td>
+                          <td>${items.cantidad ?? 1}</td>
+                          <td>${esc(p.moneda)}</td>
+                          <td>${Number(items.precio || 0).toFixed(2)} ${esc(p.moneda)}</td>
                         </tr>`
                         )
                         .join('')}
@@ -215,12 +231,18 @@ class UcjcPedidos extends HTMLElement {
         ? `<p class="campana-activa" data-campana>🏷️ Campaña: <b>${esc(this.#campana.etiqueta)}</b></p>`
         : '';
 
+    const monedaHtml =
+      this.#moneda
+        ? `<p class="moneda-activa" data-moneda>💱 Moneda Seleccionada: <b>${esc(this.#moneda.moneda)}</b></p>`
+        : '';
+
     this.shadowRoot.innerHTML = `
       <style>${css}</style>
       <div class="box">
         <h2>Mis pedidos</h2>
         <p class="meta">${filtro}</p>
         ${campanaHtml}
+        ${monedaHtml}
         <div class="box2">
           <ul>${lista}</ul>
           <button type="button" data-a="demo">Simular Pedido</button>
@@ -251,14 +273,12 @@ class UcjcPedidos extends HTMLElement {
               productoId: 'prod-101',
               nombre: 'Camiseta UCJC',
               precio: 15.99,
-              moneda: 'EUR',
               cantidad: 1,
             },
             {
               productoId: 'prod-102',
-              nombre: 'Tasa UCJC',
+              nombre: 'Taza UCJC',
               precio: 20.00,
-              moneda: 'EUR',
               cantidad: 1,
             }
           ],
