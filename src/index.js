@@ -4,7 +4,7 @@ const EVT_SES = 'ucjc:identidad:sesion-cambiada@1';
 const EVT_CAMP = 'ucjc:descubrimiento:campana-cambiada@1';
 const EVT_MON = 'ucjc:descubrimiento:moneda-cambiada@1';
 
-// Evitamos romper la estructura y la inyección de código convirtiendo los caracteres especiales en entidades HTML al recibir dato de EVT_CAMP.
+// Evitamos romper la estructura y la inyección de código convirtiendo los caracteres especiales en entidades HTML eventos.
 const esc = (v) =>
   String(v ?? '')
     .replaceAll('&', '&amp;')
