@@ -4,6 +4,91 @@ const EVT_SES = 'ucjc:identidad:sesion-cambiada@1';
 const EVT_CAMP = 'ucjc:descubrimiento:campana-cambiada@1';
 const EVT_MON = 'ucjc:descubrimiento:moneda-cambiada@1';
 const EVT_CAR = 'ucjc:compra:carrito-cambiado@1';
+const EVT_LIKE = 'ucjc:identidad:preferencias-cambiadas@1';
+
+const TEXTOS = {
+  es: {
+    titulo: 'Mis pedidos',
+    usuario: 'Usuario:',
+    email: 'Email:',
+    sinSesion: 'Inicia sesión para ver «Mis pedidos»',
+    sinPedidos: 'Aún no hay pedidos confirmados para este usuario',
+    producto: 'Producto',
+    cantidad: 'Cantidad',
+    moneda: 'Moneda',
+    precioProducto: 'Precio del Producto',
+    precio: 'Precio',
+    sinDetalle: 'Sin detalle de productos',
+    total: 'Total:',
+    productos: (n) => `${n} Producto(s)`,
+    campana: 'Campaña:',
+    monedaSeleccionada: 'Moneda Seleccionada:',
+    idiomaLabel: 'Idioma:',
+    densidadLabel: 'Densidad:',
+    densidadComoda: 'Cómoda',
+    densidadCompacta: 'Compacta',
+    carritoVacio: '«No hay carrito pendiente»',
+    carritoPendienteTitulo: '«Tienes un carrito sin terminar»',
+    carritoPendienteBadge: 'Carrito pendiente',
+    simularPedido: 'Simular Pedido',
+    ocultarCampana: 'Ocultar campaña',
+    mostrarCampana: 'Mostrar campaña',
+  },
+  en: {
+    titulo: 'My orders',
+    usuario: 'User:',
+    email: 'Email:',
+    sinSesion: 'Sign in to view «My orders»',
+    sinPedidos: 'No confirmed orders yet for this user',
+    producto: 'Product',
+    cantidad: 'Quantity',
+    moneda: 'Currency',
+    precioProducto: 'Product Price',
+    precio: 'Price',
+    sinDetalle: 'No product details',
+    total: 'Total:',
+    productos: (n) => `${n} Product(s)`,
+    campana: 'Campaign:',
+    monedaSeleccionada: 'Selected Currency:',
+    idiomaLabel: 'Language:',
+    densidadLabel: 'Density:',
+    densidadComoda: 'Comfortable',
+    densidadCompacta: 'Compact',
+    carritoVacio: '«No pending cart»',
+    carritoPendienteTitulo: '«You have an unfinished cart»',
+    carritoPendienteBadge: 'Pending cart',
+    simularPedido: 'Simulate Order',
+    ocultarCampana: 'Hide campaign',
+    mostrarCampana: 'Show campaign',
+  },
+  lt: {
+    titulo: 'Mano užsakymai',
+    usuario: 'Naudotojas:',
+    email: 'El. paštas:',
+    sinSesion: 'Prisijunkite, kad matytumėte «Mano užsakymai»',
+    sinPedidos: 'Šiam naudotojui dar nėra patvirtintų užsakymų',
+    producto: 'Prekė',
+    cantidad: 'Kiekis',
+    moneda: 'Valiuta',
+    precioProducto: 'Prekės kaina',
+    precio: 'Kaina',
+    sinDetalle: 'Nėra prekių detalizacijos',
+    total: 'Iš viso:',
+    productos: (n) => `${n} Prekė(-s)`,
+    campana: 'Akcija:',
+    monedaSeleccionada: 'Pasirinkta valiuta:',
+    idiomaLabel: 'Kalba:',
+    densidadLabel: 'Tankis:',
+    densidadComoda: 'Patogus',
+    densidadCompacta: 'Kompaktiškas',
+    carritoVacio: '«Nėra nebaigto krepšelio»',
+    carritoPendienteTitulo: '«Turite nebaigtą krepšelį»',
+    carritoPendienteBadge: 'Nebaigtas krepšelis',
+    simularPedido: 'Imituoti užsakymą',
+    ocultarCampana: 'Slėpti akciją',
+    mostrarCampana: 'Rodyti akciją',
+  },
+};
 
 // Evitamos romper la estructura y la inyección de código convirtiendo los caracteres especiales en entidades HTML eventos.
 const esc = (v) =>
@@ -57,6 +142,18 @@ const css = `
   .sin-productos { font-size:.85rem; color:var(--ucjc-muted, #5a6a76); margin:.4rem 0; font-style:italic; }
   /* Fecha de creación del pedido al pie del desplegable */
   .fecha { display:block; color:var(--ucjc-muted, #5a6a76); font-size:.75rem; margin-top:var(--ucjc-space, 0.75rem); }
+  /* Modo de densidad compacta según ucjc:identidad:preferencias-cambiadas@1 */
+  .box[data-densidad="compacta"] { font-size:13px; line-height:1.25; padding:.45rem .75rem; }
+  .box[data-densidad="compacta"] h2 { font-size:1rem; margin-bottom:.2rem; }
+  .box[data-densidad="compacta"] .meta { font-size:.8rem; margin-bottom:.35rem; }
+  .box[data-densidad="compacta"] .pildora { font-size:.78rem; margin:-.15rem .25rem .35rem 0; padding:.1rem .5rem; }
+  .box[data-densidad="compacta"] .box2 { padding:.45rem .65rem; margin:.4rem 0; }
+  .box[data-densidad="compacta"] li.pedido-item { margin:.25rem 0; padding:.28rem .5rem; }
+  .box[data-densidad="compacta"] .productos-tabla { margin:.3rem 0 .2rem; font-size:.8rem; }
+  .box[data-densidad="compacta"] .productos-tabla th,
+  .box[data-densidad="compacta"] .productos-tabla td { padding:.22rem .35rem; }
+  .box[data-densidad="compacta"] button { padding:.25rem .55rem; margin-top:.3rem; font-size:.85rem; }
+  .box[data-densidad="compacta"] .fecha { margin-top:.35rem; font-size:.72rem; }
 `;
 
 class UcjcPedidos extends HTMLElement {
@@ -67,6 +164,7 @@ class UcjcPedidos extends HTMLElement {
   #campana = null;
   #moneda = { moneda: 'EUR' };
   #carrito = null;
+  #likes = { idioma: 'es', densidad: 'comoda', momento: null };
   #quitarEscuchas = [];
   #agruparLineas(lineas) {
     if (!Array.isArray(lineas)) return []; // Evitamos errores si no es un array (null, undefined, etc.)
@@ -159,6 +257,62 @@ class UcjcPedidos extends HTMLElement {
     this.#pintar();
   };
 
+  #onLike = (e) => {
+    const d = e.detail || {};
+    const idioma = typeof d.idioma === 'string' && d.idioma.trim() ? d.idioma.trim() : 'es';
+    const densidad = d.densidad === 'compacta' ? 'compacta' : 'comoda';
+    this.#likes = {
+      idioma,
+      densidad,
+      momento: d.momento ?? null,
+    };
+    this.#pintar();
+  };
+
+  #textos() {
+    const base = String(this.#likes.idioma || 'es')
+      .toLowerCase()
+      .split(/[-_]/)[0];
+    return TEXTOS[base] || TEXTOS.es;
+  }
+
+  #formatearFecha(iso) {
+    if (!iso) return '';
+    const fecha = new Date(iso);
+    if (Number.isNaN(fecha.getTime())) return String(iso);
+    const locale = this.#likes.idioma || 'es';
+    const opciones = { dateStyle: 'medium', timeStyle: 'short' };
+    try {
+      return new Intl.DateTimeFormat(locale, opciones).format(fecha);
+    } catch {
+      return new Intl.DateTimeFormat('es', opciones).format(fecha);
+    }
+  }
+
+  #tablaProductosHtml(lineas, moneda, cabeceraPrecio, t, compacta) {
+    return `<table class="productos-tabla">
+      <thead>
+        <tr>
+          <th>${esc(t.producto)}</th>
+          <th>${esc(t.cantidad)}</th>
+          ${compacta ? '' : `<th>${esc(t.moneda)}</th><th>${esc(cabeceraPrecio)}</th>`}
+        </tr>
+      </thead>
+      <tbody>
+        ${lineas
+          .map(
+            (l) => `
+          <tr>
+            <td>${esc(l.nombre) || '—'}</td>
+            <td>${Number(l.cantidad) || 0}</td>
+            ${compacta ? '' : `<td>${esc(moneda)}</td><td>${Number(l.precio || 0).toFixed(2)} ${esc(moneda)}</td>`}
+          </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>`;
+  }
+
   #escuchar(evento, manejador) {
     if (window.ucjcCampus?.version === '1') {
       return window.ucjcCampus.escuchar(evento, manejador);
@@ -180,6 +334,7 @@ class UcjcPedidos extends HTMLElement {
       this.#escuchar(EVT_CAMP, this.#onCamp),
       this.#escuchar(EVT_MON, this.#onMon),
       this.#escuchar(EVT_CAR, this.#onCar),
+      this.#escuchar(EVT_LIKE, this.#onLike),
     ];
     this.#pintar();
   }
@@ -195,66 +350,57 @@ class UcjcPedidos extends HTMLElement {
   }
 
   #pintar() {
+    const t = this.#textos();
+    const { idioma, densidad } = this.#likes;
+    const compacta = densidad === 'compacta';
     const visibles = this.#visibles();
     const filtro = this.#usuarioId
-      ? `👨‍🦱 Usuario: <b>${esc(this.#usuarioId)}</b> — ✉️ Email: <b>${this.#email ? ` ${esc(this.#email)}` : ''}</b>`
+      ? `👨‍🦱 ${esc(t.usuario)} <b>${esc(this.#usuarioId)}</b> — ✉️ ${esc(t.email)} <b>${this.#email ? ` ${esc(this.#email)}` : ''}</b>`
       : '';
     const lista = !this.#usuarioId
-      ? '<li><i>Inicia sesión para ver «Mis pedidos»</i></li>'
+      ? `<li><i>${esc(t.sinSesion)}</i></li>`
       : visibles.length
         ? visibles
             .map((p) => {
               const totalUnidades = p.lineas.reduce((acc, l) => acc + (Number(l.cantidad) || 1), 0);
               const itemsHtml = totalUnidades
-                ? `<table class="productos-tabla">
-                    <thead>
-                      <tr>
-                        <th>Producto</th>
-                        <th>Cantidad</th>
-                        <th>Moneda</th>
-                        <th>Precio del Producto</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${p.lineas
-                        .map(
-                          (items) => `
-                        <tr>
-                          <td>${esc(items.nombre) || '—'}</td>
-                          <td>${items.cantidad ?? 1}</td>
-                          <td>${esc(p.moneda)}</td>
-                          <td>${Number(items.precio || 0).toFixed(2)} ${esc(p.moneda)}</td>
-                        </tr>`
-                        )
-                        .join('')}
-                    </tbody>
-                  </table>`
-                : '<p class="sin-productos">Sin detalle de productos</p>';
+                ? this.#tablaProductosHtml(
+                    p.lineas.map((l) => ({ ...l, cantidad: l.cantidad ?? 1 })),
+                    p.moneda,
+                    t.precioProducto,
+                    t,
+                    compacta
+                  )
+                : `<p class="sin-productos">${esc(t.sinDetalle)}</p>`;
 
               return `
                 <li class="pedido-item">
                   <details>
                     <summary>
-                      <span class="badge">${esc(p.pedidoId)}</span> · Total: <b>${p.total.toFixed(2)} ${esc(p.moneda)}</b> · ${totalUnidades} Producto(s)${this.#mostrarCampana && p.campaña ? ` · <span>Campaña: <b>${esc(p.campaña)}</b></span>` : ''}
+                      <span class="badge">${esc(p.pedidoId)}</span> · ${esc(t.total)} <b>${p.total.toFixed(2)} ${esc(p.moneda)}</b> · ${esc(t.productos(totalUnidades))}${this.#mostrarCampana && p.campaña ? ` · <span>${esc(t.campana)} <b>${esc(p.campaña)}</b></span>` : ''}
                     </summary>
                     ${itemsHtml}
-                    <span class="fecha">${esc(p.creadoEn) || ''}</span>
+                    <span class="fecha" data-iso="${esc(p.creadoEn) || ''}">${esc(this.#formatearFecha(p.creadoEn))}</span>
                   </details>
                 </li>`;
             })
             .join('')
-        : '<li><i>Aún no hay pedidos confirmados para este usuario</i></li>';
-        
+        : `<li><i>${esc(t.sinPedidos)}</i></li>`;
+
     const campanaHtml =
       this.#mostrarCampana && this.#campana?.activa && this.#campana?.etiqueta
-        ? `<p class="pildora" data-campana>🏷️ Campaña: <b>${esc(this.#campana.etiqueta)}</b></p>`
+        ? `<p class="pildora" data-campana>🏷️ ${esc(t.campana)} <b>${esc(this.#campana.etiqueta)}</b></p>`
         : '';
 
     const monedaHtml =
       this.#moneda
-        ? `<p class="pildora" data-moneda>💱 Moneda Seleccionada: <b>${esc(this.#moneda.moneda)}</b></p>`
+        ? `<p class="pildora" data-moneda>💱 ${esc(t.monedaSeleccionada)} <b>${esc(this.#moneda.moneda)}</b></p>`
         : '';
-    
+
+    const densidadTexto = densidad === 'compacta' ? t.densidadCompacta : t.densidadComoda;
+
+    const preferenciasHtml = `<p class="pildora" data-preferencias>🌐 ${esc(t.idiomaLabel)} <b>${esc(idioma.toUpperCase())}</b> · ${esc(t.densidadLabel)} <b>${esc(densidadTexto)}</b></p>`;
+
     const carritoHtml = (() => {
       if (!this.#carrito) return '';
       const { lineas, totalLineas, momento } = this.#carrito;
@@ -262,41 +408,19 @@ class UcjcPedidos extends HTMLElement {
       if (lineas.length === 0 && totalUnidades === 0) return '';
 
       const detalleCarrito = lineas.length
-        ? `<table class="productos-tabla">
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th>Cantidad</th>
-                <th>Moneda</th>
-                <th>Precio</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${lineas
-                .map(
-                  (l) => `
-                <tr>
-                  <td>${esc(l.nombre) || '—'}</td>
-                  <td>${Number(l.cantidad) || 0}</td>
-                  <td>${esc(this.#moneda.moneda)}</td>
-                  <td>${Number(l.precio || 0).toFixed(2)} ${esc(this.#moneda.moneda)}</td>
-                </tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>`
-        : '<p class="sin-productos">Sin detalle de productos</p>';
+        ? this.#tablaProductosHtml(lineas, this.#moneda.moneda, t.precio, t, compacta)
+        : `<p class="sin-productos">${esc(t.sinDetalle)}</p>`;
 
       return `
-        <h3 class="carrito-letras">«Tienes un carrito sin terminar»</h3>
+        <h3 class="carrito-letras">${esc(t.carritoPendienteTitulo)}</h3>
         <ul>
           <li class="pedido-item">
             <details>
               <summary>
-                <span class="badge">Carrito pendiente</span> · ${totalUnidades} Producto(s)
+                <span class="badge">${esc(t.carritoPendienteBadge)}</span> · ${esc(t.productos(totalUnidades))}
               </summary>
               ${detalleCarrito}
-              <span class="fecha">${esc(momento) || ''}</span>
+              <span class="fecha" data-iso="${esc(momento) || ''}">${esc(this.#formatearFecha(momento))}</span>
             </details>
           </li>
         </ul>`;
@@ -304,16 +428,17 @@ class UcjcPedidos extends HTMLElement {
 
     this.shadowRoot.innerHTML = `
       <style>${css}</style>
-      <div class="box">
-        <h2>Mis pedidos</h2>
+      <div class="box" data-idioma="${esc(idioma)}" data-densidad="${esc(densidad)}">
+        <h2>${esc(t.titulo)}</h2>
         <p class="meta">${filtro}</p>
         ${campanaHtml}
         ${monedaHtml}
-        <div class="box2" data-carrito>${carritoHtml || '<b class="carrito-letras">«No hay carrito pendiente»</b>'}</div>
+        ${preferenciasHtml}
+        <div class="box2" data-carrito>${carritoHtml || `<b class="carrito-letras">${esc(t.carritoVacio)}</b>`}</div>
         <div class="box2">
           <ul>${lista}</ul>
-          <button type="button" data-a="demo">Simular Pedido</button>
-          <button type="button" data-a="toggle-campana">${this.#mostrarCampana ? 'Ocultar campaña' : 'Mostrar campaña'}</button>
+          <button type="button" data-a="demo">${esc(t.simularPedido)}</button>
+          <button type="button" data-a="toggle-campana">${esc(this.#mostrarCampana ? t.ocultarCampana : t.mostrarCampana)}</button>
         </div>
       </div>`;
 
@@ -363,6 +488,18 @@ class UcjcPedidos extends HTMLElement {
           ],
           totalLineas: 3,
           momento: new Date().toISOString(),
+        },
+      });
+//      this.#onLike({
+//        detail: {
+//          idioma: 'es',
+//          densidad: 'compacta',
+//        },
+//      });
+      this.#onLike({
+        detail: {
+          idioma: 'en',
+          densidad: 'comoda',
         },
       });
     };

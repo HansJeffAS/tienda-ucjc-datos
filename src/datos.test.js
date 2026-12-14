@@ -218,7 +218,7 @@ describe('ucjc-pedidos (Datos A)', () => {
       const el = document.createElement('ucjc-pedidos');
       document.body.appendChild(el);
 
-      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(6);
+      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(7);
       expect(Object.keys(handlers)).toEqual([
         'ucjc:compra:pedido-confirmado@1',
         'ucjc:compra:pedido-confirmado@2',
@@ -226,6 +226,7 @@ describe('ucjc-pedidos (Datos A)', () => {
         'ucjc:descubrimiento:campana-cambiada@1',
         'ucjc:descubrimiento:moneda-cambiada@1',
         'ucjc:compra:carrito-cambiado@1',
+        'ucjc:identidad:preferencias-cambiadas@1',
       ]);
 
       handlers['ucjc:descubrimiento:moneda-cambiada@1']({ detail: { moneda: 'USD' } });
@@ -233,7 +234,7 @@ describe('ucjc-pedidos (Datos A)', () => {
 
       expect(desuscribir).not.toHaveBeenCalled();
       el.remove();
-      expect(desuscribir).toHaveBeenCalledTimes(6);
+      expect(desuscribir).toHaveBeenCalledTimes(7);
     } finally {
       delete window.ucjcCampus;
     }
@@ -265,7 +266,11 @@ describe('ucjc-pedidos (Datos A)', () => {
     expect(carrito.textContent).toContain('2 Producto(s)');
     expect(carrito.textContent).toContain('Camiseta UCJC');
     expect(carrito.textContent).toContain('19.99 EUR');
-    expect(carrito.textContent).toContain('2026-12-09T16:00:00+01:00');
+    const fechaCarritoEs = new Intl.DateTimeFormat('es', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date('2026-12-09T16:00:00+01:00'));
+    expect(carrito.textContent).toContain(fechaCarritoEs);
 
     window.dispatchEvent(
       new CustomEvent('ucjc:compra:carrito-cambiado@1', {
@@ -368,5 +373,162 @@ describe('ucjc-pedidos (Datos A)', () => {
     expect(filas).toHaveLength(1);
     expect(filas[0].querySelectorAll('td')[0].textContent).toBe('Taza UCJC');
     expect(filas[0].querySelectorAll('td')[1].textContent).toBe('2');
+  });
+
+  it('cambia etiquetas, densidad y formato de fechas según ucjc:identidad:preferencias-cambiadas@1', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    const boxInicial = el.shadowRoot.querySelector('.box');
+    expect(boxInicial.getAttribute('data-idioma')).toBe('es');
+    expect(boxInicial.getAttribute('data-densidad')).toBe('comoda');
+    expect(el.shadowRoot.querySelector('h2').textContent).toBe('Mis pedidos');
+    expect(el.shadowRoot.querySelector('[data-preferencias]').textContent).toContain('ES');
+    expect(el.shadowRoot.querySelector('[data-preferencias]').textContent).toContain('Cómoda');
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+        detail: {
+          autenticado: true,
+          usuario: { id: 'u-1', email: 'a@ucjc.edu' },
+        },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+        detail: {
+          pedidoId: 'PED-I18N',
+          usuarioId: 'u-1',
+          creadoEn: '2026-12-09T16:20:00+01:00',
+          total: 25,
+          moneda: 'EUR',
+          campaña: 'Navidad UCJC',
+          lineas: [{ productoId: 'p1', nombre: 'Sudadera UCJC', precio: 25, cantidad: 1 }],
+        },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@1', {
+        detail: {
+          lineas: [{ productoId: 'p2', nombre: 'Taza UCJC', precio: 10, cantidad: 1 }],
+          totalLineas: 1,
+          momento: '2026-12-09T16:20:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:preferencias-cambiadas@1', {
+        detail: {
+          idioma: 'en',
+          densidad: 'compacta',
+          momento: '2026-12-09T16:20:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const boxEn = el.shadowRoot.querySelector('.box');
+    expect(boxEn.getAttribute('data-idioma')).toBe('en');
+    expect(boxEn.getAttribute('data-densidad')).toBe('compacta');
+    expect(el.shadowRoot.querySelector('h2').textContent).toBe('My orders');
+    expect(el.shadowRoot.querySelector('[data-preferencias]').textContent).toContain('EN');
+    expect(el.shadowRoot.querySelector('[data-preferencias]').textContent).toContain('Compact');
+    expect(el.shadowRoot.querySelector('[data-moneda]').textContent).toContain('Selected Currency:');
+    expect(el.shadowRoot.querySelector('[data-carrito] .carrito-letras').textContent).toBe(
+      '«You have an unfinished cart»'
+    );
+    expect(el.shadowRoot.querySelector('[data-a="demo"]').textContent).toBe('Simulate Order');
+    expect(el.shadowRoot.querySelector('[data-a="toggle-campana"]').textContent).toBe('Hide campaign');
+
+    const fechaEn = new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date('2026-12-09T16:20:00+01:00'));
+    const fechasEn = [...el.shadowRoot.querySelectorAll('.fecha')].map((f) => f.textContent);
+    expect(fechasEn).toEqual([fechaEn, fechaEn]);
+
+    const tablasCompactas = el.shadowRoot.querySelectorAll('.productos-tabla');
+    expect(tablasCompactas).toHaveLength(2);
+    for (const tabla of tablasCompactas) {
+      expect([...tabla.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual([
+        'Product',
+        'Quantity',
+      ]);
+      expect(tabla.querySelectorAll('tbody tr:first-child td')).toHaveLength(2);
+    }
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:preferencias-cambiadas@1', {
+        detail: {
+          idioma: 'lt',
+          densidad: 'comoda',
+          momento: '2026-12-09T16:25:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const boxLt = el.shadowRoot.querySelector('.box');
+    expect(boxLt.getAttribute('data-idioma')).toBe('lt');
+    expect(boxLt.getAttribute('data-densidad')).toBe('comoda');
+    expect(el.shadowRoot.querySelector('h2').textContent).toBe('Mano užsakymai');
+    expect(el.shadowRoot.querySelector('[data-preferencias]').textContent).toContain('LT');
+    expect(el.shadowRoot.querySelector('[data-preferencias]').textContent).toContain('Patogus');
+    expect(el.shadowRoot.querySelector('[data-a="demo"]').textContent).toBe('Imituoti užsakymą');
+
+    const tablasComodas = el.shadowRoot.querySelectorAll('.productos-tabla');
+    expect(tablasComodas).toHaveLength(2);
+    expect([...tablasComodas[0].querySelectorAll('thead th')].map((th) => th.textContent)).toEqual([
+      'Prekė',
+      'Kiekis',
+      'Valiuta',
+      'Kaina',
+    ]);
+    expect([...tablasComodas[1].querySelectorAll('thead th')].map((th) => th.textContent)).toEqual([
+      'Prekė',
+      'Kiekis',
+      'Valiuta',
+      'Prekės kaina',
+    ]);
+    expect(tablasComodas[0].querySelectorAll('tbody tr:first-child td')).toHaveLength(4);
+    expect(tablasComodas[1].querySelectorAll('tbody tr:first-child td')).toHaveLength(4);
+
+    const fechaLt = new Intl.DateTimeFormat('lt', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date('2026-12-09T16:20:00+01:00'));
+    expect(el.shadowRoot.querySelector('.fecha').textContent).toBe(fechaLt);
+  });
+
+  it('soporta variantes regionales BCP 47 y valores de reserva en preferencias', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:preferencias-cambiadas@1', {
+        detail: {
+          idioma: 'en-GB',
+          densidad: 'compacta',
+          momento: '2026-12-09T16:20:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    expect(el.shadowRoot.querySelector('h2').textContent).toBe('My orders');
+    expect(el.shadowRoot.querySelector('.box').getAttribute('data-densidad')).toBe('compacta');
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:preferencias-cambiadas@1', {
+        detail: {},
+      })
+    );
+    await Promise.resolve();
+
+    expect(el.shadowRoot.querySelector('h2').textContent).toBe('Mis pedidos');
+    expect(el.shadowRoot.querySelector('.box').getAttribute('data-idioma')).toBe('es');
+    expect(el.shadowRoot.querySelector('.box').getAttribute('data-densidad')).toBe('comoda');
   });
 });
