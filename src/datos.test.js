@@ -744,7 +744,7 @@ describe('ucjc-pedidos (Datos A)', () => {
     expect(checkout).toBeTruthy();
     expect(checkout.querySelector('[data-checkout-spinner]')).toBeTruthy();
     expect(checkout.querySelector('[data-checkout-skeleton]')).toBeNull();
-    expect(checkout.textContent).toContain('«pedido en curso»');
+    expect(checkout.textContent).toContain('«Pedido en curso»');
     expect(checkout.textContent).toContain('Preparando «Mis pedidos» · Esperando confirmación del pedido…');
     expect(checkout.textContent).toContain('2 Producto(s)');
     expect(checkout.textContent).toContain('39.98 EUR');
@@ -806,7 +806,7 @@ describe('ucjc-pedidos (Datos A)', () => {
 
     const checkoutEn = el.shadowRoot.querySelector('[data-checkout]');
     expect(checkoutEn).toBeTruthy();
-    expect(checkoutEn.textContent).toContain('«order in progress»');
+    expect(checkoutEn.textContent).toContain('«Order in progress»');
     expect(checkoutEn.textContent).toContain('Preparing «My orders» · Waiting for order confirmation…');
     expect(checkoutEn.textContent).toContain('3 Product(s)');
     expect(checkoutEn.textContent).toContain('55.50 GBP');
@@ -819,7 +819,7 @@ describe('ucjc-pedidos (Datos A)', () => {
     await Promise.resolve();
 
     const checkoutLt = el.shadowRoot.querySelector('[data-checkout]');
-    expect(checkoutLt.textContent).toContain('«užsakymas vykdomas»');
+    expect(checkoutLt.textContent).toContain('«Užsakymas vykdomas»');
     expect(checkoutLt.textContent).toContain('Ruošiamas «Mano užsakymai» · Laukiama užsakymo patvirtinimo…');
     expect(checkoutLt.textContent).toContain('3 Prekė(-s)');
 
