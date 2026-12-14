@@ -218,7 +218,7 @@ describe('ucjc-pedidos (Datos A)', () => {
       const el = document.createElement('ucjc-pedidos');
       document.body.appendChild(el);
 
-      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(8);
+      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(9);
       expect(Object.keys(handlers)).toEqual([
         'ucjc:compra:pedido-confirmado@1',
         'ucjc:compra:pedido-confirmado@2',
@@ -228,6 +228,7 @@ describe('ucjc-pedidos (Datos A)', () => {
         'ucjc:compra:carrito-cambiado@1',
         'ucjc:identidad:preferencias-cambiadas@1',
         'ucjc:descubrimiento:seleccion-cambiada@1',
+        'ucjc:compra:checkout-iniciado@1',
       ]);
 
       handlers['ucjc:descubrimiento:moneda-cambiada@1']({ detail: { moneda: 'USD' } });
@@ -235,7 +236,7 @@ describe('ucjc-pedidos (Datos A)', () => {
 
       expect(desuscribir).not.toHaveBeenCalled();
       el.remove();
-      expect(desuscribir).toHaveBeenCalledTimes(8);
+      expect(desuscribir).toHaveBeenCalledTimes(9);
     } finally {
       delete window.ucjcCampus;
     }
@@ -714,5 +715,130 @@ describe('ucjc-pedidos (Datos A)', () => {
       'Already ordered: 1 unit(s) in 1 order(s)'
     );
     expect(el.shadowRoot.querySelector('.badge-seleccion').textContent).toBe('Matches selection');
+  });
+
+  it('prepara la vista «Mis pedidos» con skeleton y foco al recibir ucjc:compra:checkout-iniciado@1 y lo limpia al confirmar el pedido', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    const panelPedidosInicial = el.shadowRoot.querySelector('[data-pedidos]');
+    expect(panelPedidosInicial.classList.contains('box2-foco')).toBe(false);
+    expect(el.shadowRoot.querySelector('[data-checkout]')).toBeNull();
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:checkout-iniciado@1', {
+        detail: {
+          totalLineas: 2,
+          totalImporte: 39.98,
+          moneda: 'EUR',
+          momento: '2026-12-09T16:30:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const panelPedidosFoco = el.shadowRoot.querySelector('[data-pedidos]');
+    const checkout = el.shadowRoot.querySelector('[data-checkout]');
+    expect(panelPedidosFoco.classList.contains('box2-foco')).toBe(true);
+    expect(panelPedidosFoco.getAttribute('data-checkout-foco')).toBe('true');
+    expect(checkout).toBeTruthy();
+    expect(checkout.querySelector('[data-checkout-spinner]')).toBeTruthy();
+    expect(checkout.querySelector('[data-checkout-skeleton]')).toBeNull();
+    expect(checkout.textContent).toContain('«pedido en curso»');
+    expect(checkout.textContent).toContain('Preparando «Mis pedidos» · Esperando confirmación del pedido…');
+    expect(checkout.textContent).toContain('2 Producto(s)');
+    expect(checkout.textContent).toContain('39.98 EUR');
+
+    const fechaCheckoutEs = new Intl.DateTimeFormat('es', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date('2026-12-09T16:30:00+01:00'));
+    expect(checkout.querySelector('.fecha').textContent).toBe(fechaCheckoutEs);
+
+    // Al iniciar sesión y confirmar el pedido, se limpia el estado de checkout en curso
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+        detail: {
+          autenticado: true,
+          usuario: { id: 'u-1', email: 'a@ucjc.edu' },
+        },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+        detail: {
+          pedidoId: 'PED-CHK-1',
+          usuarioId: 'u-1',
+          creadoEn: '2026-12-09T16:32:00+01:00',
+          total: 39.98,
+          moneda: 'EUR',
+          lineas: [{ productoId: 'prod-101', nombre: 'Camiseta UCJC', precio: 19.99, cantidad: 2 }],
+        },
+      })
+    );
+    await Promise.resolve();
+
+    expect(el.shadowRoot.querySelector('[data-checkout]')).toBeNull();
+    expect(el.shadowRoot.querySelector('[data-pedidos]').classList.contains('box2-foco')).toBe(false);
+    expect(el.shadowRoot.textContent).toContain('PED-CHK-1');
+  });
+
+  it('traduce el aviso de checkout en curso y limpia el estado si el carrito se vacía o totalLineas < 1', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:preferencias-cambiadas@1', {
+        detail: { idioma: 'en', densidad: 'compacta', momento: '2026-12-09T16:30:00+01:00' },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:checkout-iniciado@1', {
+        detail: {
+          totalLineas: 3,
+          totalImporte: 55.5,
+          moneda: 'GBP',
+          momento: '2026-12-09T16:30:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const checkoutEn = el.shadowRoot.querySelector('[data-checkout]');
+    expect(checkoutEn).toBeTruthy();
+    expect(checkoutEn.textContent).toContain('«order in progress»');
+    expect(checkoutEn.textContent).toContain('Preparing «My orders» · Waiting for order confirmation…');
+    expect(checkoutEn.textContent).toContain('3 Product(s)');
+    expect(checkoutEn.textContent).toContain('55.50 GBP');
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:preferencias-cambiadas@1', {
+        detail: { idioma: 'lt', densidad: 'comoda', momento: '2026-12-09T16:30:30+01:00' },
+      })
+    );
+    await Promise.resolve();
+
+    const checkoutLt = el.shadowRoot.querySelector('[data-checkout]');
+    expect(checkoutLt.textContent).toContain('«užsakymas vykdomas»');
+    expect(checkoutLt.textContent).toContain('Ruošiamas «Mano užsakymai» · Laukiama užsakymo patvirtinimo…');
+    expect(checkoutLt.textContent).toContain('3 Prekė(-s)');
+
+    // Carrito vaciado limpia el checkout pendiente
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@1', {
+        detail: { lineas: [], totalLineas: 0, momento: '2026-12-09T16:31:00+01:00' },
+      })
+    );
+    await Promise.resolve();
+    expect(el.shadowRoot.querySelector('[data-checkout]')).toBeNull();
+
+    // totalLineas < 1 no activa el checkout
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:checkout-iniciado@1', {
+        detail: { totalLineas: 0, totalImporte: 0, moneda: 'EUR', momento: '2026-12-09T16:31:10+01:00' },
+      })
+    );
+    await Promise.resolve();
+    expect(el.shadowRoot.querySelector('[data-checkout]')).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ const EVT_MON = 'ucjc:descubrimiento:moneda-cambiada@1';
 const EVT_CAR = 'ucjc:compra:carrito-cambiado@1';
 const EVT_LIKE = 'ucjc:identidad:preferencias-cambiadas@1';
 const EVT_SEL = 'ucjc:descubrimiento:seleccion-cambiada@1';
+const EVT_CHECK = 'ucjc:compra:checkout-iniciado@1';
 
 const TEXTOS = {
   es: {
@@ -39,6 +40,8 @@ const TEXTOS = {
     yaPedido: (pedidos, uds) => `Ya pedido: ${uds} ud(s). en ${pedidos} pedido(s)`,
     noPedidoAntes: 'Sin pedidos previos',
     coincideSeleccion: 'Coincide con selección',
+    checkoutBadge: '«Pedido en curso»',
+    checkoutTitulo: 'Preparando «Mis pedidos» · Esperando confirmación del pedido…',
   },
   en: {
     titulo: 'My orders',
@@ -71,6 +74,8 @@ const TEXTOS = {
     yaPedido: (pedidos, uds) => `Already ordered: ${uds} unit(s) in ${pedidos} order(s)`,
     noPedidoAntes: 'Not ordered before',
     coincideSeleccion: 'Matches selection',
+    checkoutBadge: '«Order in progress»',
+    checkoutTitulo: 'Preparing «My orders» · Waiting for order confirmation…',
   },
   lt: {
     titulo: 'Mano užsakymai',
@@ -103,6 +108,8 @@ const TEXTOS = {
     yaPedido: (pedidos, uds) => `Jau užsakyta: ${uds} vnt. (${pedidos} užsak.)`,
     noPedidoAntes: 'Anksčiau neužsakyta',
     coincideSeleccion: 'Atitinka pasirinkimą',
+    checkoutBadge: '«Užsakymas vykdomas»',
+    checkoutTitulo: 'Ruošiamas «Mano užsakymai» · Laukiama užsakymo patvirtinimo…',
   },
 };
 
@@ -176,6 +183,19 @@ const css = `
   .productos-tabla tr.fila-seleccionada td { background:color-mix(in srgb, var(--ucjc-brand-bright, #146b7a) 12%, transparent); font-weight:600; }
   .pildora[data-seleccion] { border-color:color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 60%, transparent); }
   .box[data-densidad="compacta"] .badge-seleccion { font-size:.68rem; padding:.05rem .4rem; }
+  /* Preparación de vista y foco según ucjc:compra:checkout-iniciado@1 */
+  .box2.box2-foco { border-color:var(--ucjc-brand-bright, #146b7a); box-shadow:0 0 0 3px color-mix(in srgb, var(--ucjc-brand-bright, #146b7a) 28%, transparent); }
+  .checkout-en-curso { position:relative; margin:0 0 .65rem; background:var(--ucjc-panel, #fbfcfb); border:1px dashed var(--ucjc-brand-bright, #146b7a); border-radius:var(--ucjc-radius, 6px); padding:.55rem 2.1rem .55rem var(--ucjc-space, 0.75rem); }
+  .checkout-cabecera { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem; color:var(--ucjc-brand, #0b3d4a); font-size:.92rem; }
+  .badge-checkout { display:inline-block; background:var(--ucjc-brand, #0b3d4a); border-radius:999px; padding:.1rem .55rem; font-size:.74rem; font-weight:600; color:var(--ucjc-panel, #fbfcfb); }
+  .checkout-resumen { margin:.35rem 0 .25rem; font-size:.86rem; color:var(--ucjc-ink, #1a242c); }
+  .checkout-spinner { position:absolute; top:.55rem; right:.65rem; width:14px; height:14px; border:2px solid var(--ucjc-mist, #e6ece8); border-top-color:var(--ucjc-brand-bright, #146b7a); border-radius:50%; animation:ucjc-girar .8s linear infinite; }
+  @keyframes ucjc-girar { to { transform:rotate(360deg); } }
+  .box[data-densidad="compacta"] .checkout-en-curso { margin-bottom:.4rem; padding:.35rem 1.75rem .35rem .5rem; }
+  .box[data-densidad="compacta"] .checkout-cabecera { font-size:.82rem; gap:.3rem; }
+  .box[data-densidad="compacta"] .badge-checkout { font-size:.68rem; padding:.05rem .4rem; }
+  .box[data-densidad="compacta"] .checkout-resumen { margin:.2rem 0 .15rem; font-size:.78rem; }
+  .box[data-densidad="compacta"] .checkout-spinner { top:.38rem; right:.45rem; width:12px; height:12px; }
 `;
 
 class UcjcPedidos extends HTMLElement {
@@ -188,6 +208,7 @@ class UcjcPedidos extends HTMLElement {
   #carrito = null;
   #likes = { idioma: 'es', densidad: 'comoda', momento: null };
   #select = { productoId: null, nombre: null, precio: null, momento: null };
+  #checkout = { totalLineas: null, totalImporte: null, moneda: null, momento: null };
   #quitarEscuchas = [];
   #agruparLineas(lineas) {
     if (!Array.isArray(lineas)) return []; // Evitamos errores si no es un array (null, undefined, etc.)
@@ -223,6 +244,9 @@ class UcjcPedidos extends HTMLElement {
       },
       ...this.#pedidos,
     ];
+    if (!this.#usuarioId || !d.usuarioId || d.usuarioId === this.#usuarioId) {
+      this.#checkout = { totalLineas: null, totalImporte: null, moneda: null, momento: null };
+    }
     this.#pintar();
   };
 
@@ -277,6 +301,9 @@ class UcjcPedidos extends HTMLElement {
       totalLineas,
       momento: d.momento ?? null,
     };
+    if (lineas.length === 0 && totalLineas === 0) {
+      this.#checkout = { totalLineas: null, totalImporte: null, moneda: null, momento: null };
+    }
     this.#pintar();
   };
 
@@ -312,6 +339,38 @@ class UcjcPedidos extends HTMLElement {
       productoId,
       nombre: d.nombre ?? null,
       precio: Number.isFinite(precioNum) ? precioNum : null,
+      momento: d.momento ?? null,
+    };
+    this.#pintar();
+  };
+
+  #onCheck = (e) => {
+    const d = e.detail || {};
+    const rawLineas = d.totalLineas;
+    const totalLineas =
+      rawLineas !== null && rawLineas !== undefined && rawLineas !== ''
+        ? Number(rawLineas)
+        : null;
+
+    if (!Number.isFinite(totalLineas) || totalLineas < 1) {
+      this.#checkout = { totalLineas: null, totalImporte: null, moneda: null, momento: null };
+      this.#pintar();
+      return;
+    }
+
+    const rawImporte = d.totalImporte;
+    const importeNum =
+      rawImporte !== null && rawImporte !== undefined && rawImporte !== ''
+        ? Number(rawImporte)
+        : null;
+
+    this.#checkout = {
+      totalLineas,
+      totalImporte: Number.isFinite(importeNum) ? Math.max(0, importeNum) : null,
+      moneda:
+        typeof d.moneda === 'string' && d.moneda.trim()
+          ? d.moneda.trim()
+          : this.#moneda.moneda || 'EUR',
       momento: d.momento ?? null,
     };
     this.#pintar();
@@ -385,6 +444,7 @@ class UcjcPedidos extends HTMLElement {
       this.#escuchar(EVT_CAR, this.#onCar),
       this.#escuchar(EVT_LIKE, this.#onLike),
       this.#escuchar(EVT_SEL, this.#onSel),
+      this.#escuchar(EVT_CHECK, this.#onCheck),
     ];
     this.#pintar();
   }
@@ -512,6 +572,32 @@ class UcjcPedidos extends HTMLElement {
         <p class="pildora" data-seleccion="${esc(idSel)}">🛒 ${esc(t.seleccionado)} <b>${esc(nombre || idSel)}</b>${precioHtml}${momentoHtml}${correlacionHtml}</p>`;
     })();
 
+    const checkoutActivo = Boolean(this.#checkout && this.#checkout.totalLineas !== null);
+    const pedidoEnCursoHtml = (() => {
+      if (!checkoutActivo) return '';
+      const { totalLineas, totalImporte, moneda, momento } = this.#checkout;
+      const importeHtml =
+        totalImporte !== null
+          ? ` · ${esc(t.total)} <b>${totalImporte.toFixed(2)} ${esc(moneda)}</b>`
+          : ` · <b>${esc(moneda)}</b>`;
+      const momentoHtml = momento
+        ? `<span class="fecha" data-iso="${esc(momento)}">${esc(this.#formatearFecha(momento))}</span>`
+        : '';
+
+      return `
+        <div class="checkout-en-curso" data-checkout aria-live="polite">
+          <span class="checkout-spinner" data-checkout-spinner aria-hidden="true"></span>
+          <div class="checkout-cabecera">
+            <span class="badge-checkout">${esc(t.checkoutBadge)}</span>
+            <strong>${esc(t.checkoutTitulo)}</strong>
+          </div>
+          <p class="checkout-resumen">
+            ${esc(t.productos(totalLineas))}${importeHtml}
+          </p>
+          ${momentoHtml}
+        </div>`;
+    })();
+
     this.shadowRoot.innerHTML = `
       <style>${css}</style>
       <div class="box" data-idioma="${esc(idioma)}" data-densidad="${esc(densidad)}">
@@ -522,7 +608,8 @@ class UcjcPedidos extends HTMLElement {
         ${preferenciasHtml}
         ${productoSeleccionadoHtml}
         <div class="box2" data-carrito>${carritoHtml || `<b class="carrito-letras">${esc(t.carritoVacio)}</b>`}</div>
-        <div class="box2">
+        <div class="box2${checkoutActivo ? ' box2-foco' : ''}" data-pedidos${checkoutActivo ? ' data-checkout-foco="true"' : ''}>
+          ${pedidoEnCursoHtml}
           <ul>${lista}</ul>
           <button type="button" data-a="demo">${esc(t.simularPedido)}</button>
           <button type="button" data-a="toggle-campana">${esc(this.#mostrarCampana ? t.ocultarCampana : t.mostrarCampana)}</button>
@@ -594,6 +681,14 @@ class UcjcPedidos extends HTMLElement {
           productoId: 'prod-102',
           nombre: 'Taza UCJC',
           precio: 9.95,
+          momento: new Date().toISOString(),
+        },
+      });
+      this.#onCheck({
+        detail: {
+          totalLineas: 3,
+          totalImporte: 7.50,
+          moneda: 'EUR',
           momento: new Date().toISOString(),
         },
       });
