@@ -218,7 +218,7 @@ describe('ucjc-pedidos (Datos A)', () => {
       const el = document.createElement('ucjc-pedidos');
       document.body.appendChild(el);
 
-      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(7);
+      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(8);
       expect(Object.keys(handlers)).toEqual([
         'ucjc:compra:pedido-confirmado@1',
         'ucjc:compra:pedido-confirmado@2',
@@ -227,6 +227,7 @@ describe('ucjc-pedidos (Datos A)', () => {
         'ucjc:descubrimiento:moneda-cambiada@1',
         'ucjc:compra:carrito-cambiado@1',
         'ucjc:identidad:preferencias-cambiadas@1',
+        'ucjc:descubrimiento:seleccion-cambiada@1',
       ]);
 
       handlers['ucjc:descubrimiento:moneda-cambiada@1']({ detail: { moneda: 'USD' } });
@@ -234,7 +235,7 @@ describe('ucjc-pedidos (Datos A)', () => {
 
       expect(desuscribir).not.toHaveBeenCalled();
       el.remove();
-      expect(desuscribir).toHaveBeenCalledTimes(7);
+      expect(desuscribir).toHaveBeenCalledTimes(8);
     } finally {
       delete window.ucjcCampus;
     }
@@ -530,5 +531,188 @@ describe('ucjc-pedidos (Datos A)', () => {
     expect(el.shadowRoot.querySelector('h2').textContent).toBe('Mis pedidos');
     expect(el.shadowRoot.querySelector('.box').getAttribute('data-idioma')).toBe('es');
     expect(el.shadowRoot.querySelector('.box').getAttribute('data-densidad')).toBe('comoda');
+  });
+
+  it('muestra la selección y la correlaciona con el historial de pedidos según ucjc:descubrimiento:seleccion-cambiada@1', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    expect(el.shadowRoot.querySelector('[data-seleccion]')).toBeNull();
+
+    // Pedido de otro usuario con prod-999 no debe correlacionarse con u-1
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+        detail: {
+          pedidoId: 'PED-OTRO',
+          usuarioId: 'u-2',
+          creadoEn: '2026-12-09T10:00:00+01:00',
+          total: 15,
+          moneda: 'EUR',
+          lineas: [{ productoId: 'prod-999', nombre: 'Gorra UCJC', precio: 15, cantidad: 1 }],
+        },
+      })
+    );
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+        detail: {
+          autenticado: true,
+          usuario: { id: 'u-1', email: 'a@ucjc.edu' },
+        },
+      })
+    );
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+        detail: {
+          pedidoId: 'PED-101',
+          usuarioId: 'u-1',
+          creadoEn: '2026-12-09T11:00:00+01:00',
+          total: 39.98,
+          moneda: 'EUR',
+          lineas: [
+            { productoId: 'prod-101', nombre: 'Camiseta UCJC', precio: 19.99, cantidad: 2 },
+          ],
+        },
+      })
+    );
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+        detail: {
+          pedidoId: 'PED-102',
+          usuarioId: 'u-1',
+          creadoEn: '2026-12-09T12:00:00+01:00',
+          total: 29.99,
+          moneda: 'EUR',
+          lineas: [
+            { productoId: 'prod-101', nombre: 'Camiseta UCJC', precio: 19.99, cantidad: 1 },
+            { productoId: 'prod-102', nombre: 'Taza UCJC', precio: 10, cantidad: 1 },
+          ],
+        },
+      })
+    );
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:descubrimiento:seleccion-cambiada@1', {
+        detail: {
+          productoId: 'prod-101',
+          nombre: 'Camiseta UCJC',
+          precio: 19.99,
+          momento: '2026-12-09T16:35:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const seleccion = el.shadowRoot.querySelector('[data-seleccion]');
+    expect(seleccion).toBeTruthy();
+    expect(seleccion.getAttribute('data-seleccion')).toBe('prod-101');
+    expect(seleccion.textContent).toContain('Camiseta UCJC');
+    expect(seleccion.textContent).toContain('19.99 EUR');
+    const fechaSel = new Intl.DateTimeFormat('es', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date('2026-12-09T16:35:00+01:00'));
+    expect(seleccion.textContent).toContain(fechaSel);
+    expect(seleccion.querySelector('[data-seleccion-historial]').textContent).toBe(
+      'Ya pedido: 3 ud(s). en 2 pedido(s)'
+    );
+
+    const pedidosCoincidentes = el.shadowRoot.querySelectorAll('li.pedido-item.coincide-seleccion');
+    expect(pedidosCoincidentes).toHaveLength(2);
+    expect(el.shadowRoot.querySelectorAll('tr.fila-seleccionada')).toHaveLength(2);
+
+    // Producto sin pedidos previos del usuario autenticado (aunque u-2 sí lo compró)
+    window.dispatchEvent(
+      new CustomEvent('ucjc:descubrimiento:seleccion-cambiada@1', {
+        detail: {
+          productoId: 'prod-999',
+          nombre: 'Gorra UCJC',
+          precio: 15,
+          momento: '2026-12-09T16:35:30+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const seleccionSinHistorial = el.shadowRoot.querySelector('[data-seleccion]');
+    expect(seleccionSinHistorial.textContent).toContain('Gorra UCJC');
+    expect(seleccionSinHistorial.querySelector('[data-seleccion-historial]').textContent).toBe(
+      'Sin pedidos previos'
+    );
+    expect(el.shadowRoot.querySelectorAll('li.pedido-item.coincide-seleccion')).toHaveLength(0);
+    expect(el.shadowRoot.querySelectorAll('tr.fila-seleccionada')).toHaveLength(0);
+
+    // Ficha cerrada (productoId: null) oculta la píldora y los resaltados
+    window.dispatchEvent(
+      new CustomEvent('ucjc:descubrimiento:seleccion-cambiada@1', {
+        detail: {
+          productoId: null,
+          nombre: null,
+          precio: null,
+          momento: '2026-12-09T16:36:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    expect(el.shadowRoot.querySelector('[data-seleccion]')).toBeNull();
+    expect(el.shadowRoot.querySelectorAll('li.pedido-item.coincide-seleccion')).toHaveLength(0);
+  });
+
+  it('traduce la selección y usa la moneda activa ante cambios de preferencias y divisa', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+        detail: {
+          autenticado: true,
+          usuario: { id: 'u-1', email: 'a@ucjc.edu' },
+        },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+        detail: {
+          pedidoId: 'PED-EN',
+          usuarioId: 'u-1',
+          creadoEn: '2026-12-09T12:00:00Z',
+          total: 20,
+          moneda: 'USD',
+          lineas: [{ productoId: 'prod-102', nombre: 'Taza UCJC', precio: 20, cantidad: 1 }],
+        },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:descubrimiento:moneda-cambiada@1', {
+        detail: { moneda: 'USD', momento: '2026-12-09T16:00:00Z' },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:identidad:preferencias-cambiadas@1', {
+        detail: { idioma: 'en', densidad: 'comoda', momento: '2026-12-09T16:00:00Z' },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:descubrimiento:seleccion-cambiada@1', {
+        detail: {
+          productoId: 'prod-102',
+          nombre: 'Taza UCJC',
+          precio: 9.95,
+          momento: '2026-12-09T16:35:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const seleccion = el.shadowRoot.querySelector('[data-seleccion]');
+    expect(seleccion.textContent).toContain('Selected:');
+    expect(seleccion.textContent).toContain('9.95 USD');
+    expect(seleccion.querySelector('[data-seleccion-historial]').textContent).toBe(
+      'Already ordered: 1 unit(s) in 1 order(s)'
+    );
+    expect(el.shadowRoot.querySelector('.badge-seleccion').textContent).toBe('Matches selection');
   });
 });

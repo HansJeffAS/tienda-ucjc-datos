@@ -5,6 +5,7 @@ const EVT_CAMP = 'ucjc:descubrimiento:campana-cambiada@1';
 const EVT_MON = 'ucjc:descubrimiento:moneda-cambiada@1';
 const EVT_CAR = 'ucjc:compra:carrito-cambiado@1';
 const EVT_LIKE = 'ucjc:identidad:preferencias-cambiadas@1';
+const EVT_SEL = 'ucjc:descubrimiento:seleccion-cambiada@1';
 
 const TEXTOS = {
   es: {
@@ -33,6 +34,11 @@ const TEXTOS = {
     simularPedido: 'Simular Pedido',
     ocultarCampana: 'Ocultar campaña',
     mostrarCampana: 'Mostrar campaña',
+    seleccionado: 'Seleccionado:',
+    fecha: 'Fecha:',
+    yaPedido: (pedidos, uds) => `Ya pedido: ${uds} ud(s). en ${pedidos} pedido(s)`,
+    noPedidoAntes: 'Sin pedidos previos',
+    coincideSeleccion: 'Coincide con selección',
   },
   en: {
     titulo: 'My orders',
@@ -60,6 +66,11 @@ const TEXTOS = {
     simularPedido: 'Simulate Order',
     ocultarCampana: 'Hide campaign',
     mostrarCampana: 'Show campaign',
+    seleccionado: 'Selected:',
+    fecha: 'Date:',
+    yaPedido: (pedidos, uds) => `Already ordered: ${uds} unit(s) in ${pedidos} order(s)`,
+    noPedidoAntes: 'Not ordered before',
+    coincideSeleccion: 'Matches selection',
   },
   lt: {
     titulo: 'Mano užsakymai',
@@ -87,6 +98,11 @@ const TEXTOS = {
     simularPedido: 'Imituoti užsakymą',
     ocultarCampana: 'Slėpti akciją',
     mostrarCampana: 'Rodyti akciją',
+    seleccionado: 'Pasirinkta:',
+    fecha: 'Data:',
+    yaPedido: (pedidos, uds) => `Jau užsakyta: ${uds} vnt. (${pedidos} užsak.)`,
+    noPedidoAntes: 'Anksčiau neužsakyta',
+    coincideSeleccion: 'Atitinka pasirinkimą',
   },
 };
 
@@ -154,6 +170,12 @@ const css = `
   .box[data-densidad="compacta"] .productos-tabla td { padding:.22rem .35rem; }
   .box[data-densidad="compacta"] button { padding:.25rem .55rem; margin-top:.3rem; font-size:.85rem; }
   .box[data-densidad="compacta"] .fecha { margin-top:.35rem; font-size:.72rem; }
+  /* Resaltado de pedidos y filas que coinciden con ucjc:descubrimiento:seleccion-cambiada@1 */
+  li.pedido-item.coincide-seleccion { border-color:var(--ucjc-brand-bright, #146b7a); box-shadow:0 0 0 2px color-mix(in srgb, var(--ucjc-brand-bright, #146b7a) 22%, transparent); }
+  .badge-seleccion { display:inline-block; background:var(--ucjc-brand-bright, #146b7a); border-radius:999px; padding:.08rem .5rem; font-size:.72rem; font-weight:600; color:var(--ucjc-panel, #fbfcfb); }
+  .productos-tabla tr.fila-seleccionada td { background:color-mix(in srgb, var(--ucjc-brand-bright, #146b7a) 12%, transparent); font-weight:600; }
+  .pildora[data-seleccion] { border-color:color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 60%, transparent); }
+  .box[data-densidad="compacta"] .badge-seleccion { font-size:.68rem; padding:.05rem .4rem; }
 `;
 
 class UcjcPedidos extends HTMLElement {
@@ -165,6 +187,7 @@ class UcjcPedidos extends HTMLElement {
   #moneda = { moneda: 'EUR' };
   #carrito = null;
   #likes = { idioma: 'es', densidad: 'comoda', momento: null };
+  #select = { productoId: null, nombre: null, precio: null, momento: null };
   #quitarEscuchas = [];
   #agruparLineas(lineas) {
     if (!Array.isArray(lineas)) return []; // Evitamos errores si no es un array (null, undefined, etc.)
@@ -269,6 +292,31 @@ class UcjcPedidos extends HTMLElement {
     this.#pintar();
   };
 
+  #onSel = (e) => {
+    const d = e.detail || {};
+    const productoId =
+      typeof d.productoId === 'string' && d.productoId.trim() ? d.productoId.trim() : null;
+    if (!productoId) {
+      this.#select = {
+        productoId: null,
+        nombre: null,
+        precio: null,
+        momento: d.momento ?? null,
+      };
+      this.#pintar();
+      return;
+    }
+    const precioNum =
+      d.precio !== null && d.precio !== undefined && d.precio !== '' ? Number(d.precio) : null;
+    this.#select = {
+      productoId,
+      nombre: d.nombre ?? null,
+      precio: Number.isFinite(precioNum) ? precioNum : null,
+      momento: d.momento ?? null,
+    };
+    this.#pintar();
+  };
+
   #textos() {
     const base = String(this.#likes.idioma || 'es')
       .toLowerCase()
@@ -289,7 +337,7 @@ class UcjcPedidos extends HTMLElement {
     }
   }
 
-  #tablaProductosHtml(lineas, moneda, cabeceraPrecio, t, compacta) {
+  #tablaProductosHtml(lineas, moneda, cabeceraPrecio, t, compacta, idSel = null) {
     return `<table class="productos-tabla">
       <thead>
         <tr>
@@ -300,14 +348,15 @@ class UcjcPedidos extends HTMLElement {
       </thead>
       <tbody>
         ${lineas
-          .map(
-            (l) => `
-          <tr>
+          .map((l) => {
+            const coincide = Boolean(idSel && l.productoId === idSel);
+            return `
+          <tr${coincide ? ' class="fila-seleccionada" data-seleccionado="true"' : ''}>
             <td>${esc(l.nombre) || '—'}</td>
             <td>${Number(l.cantidad) || 0}</td>
             ${compacta ? '' : `<td>${esc(moneda)}</td><td>${Number(l.precio || 0).toFixed(2)} ${esc(moneda)}</td>`}
-          </tr>`
-          )
+          </tr>`;
+          })
           .join('')}
       </tbody>
     </table>`;
@@ -335,6 +384,7 @@ class UcjcPedidos extends HTMLElement {
       this.#escuchar(EVT_MON, this.#onMon),
       this.#escuchar(EVT_CAR, this.#onCar),
       this.#escuchar(EVT_LIKE, this.#onLike),
+      this.#escuchar(EVT_SEL, this.#onSel),
     ];
     this.#pintar();
   }
@@ -353,6 +403,7 @@ class UcjcPedidos extends HTMLElement {
     const t = this.#textos();
     const { idioma, densidad } = this.#likes;
     const compacta = densidad === 'compacta';
+    const idSel = this.#select?.productoId || null;
     const visibles = this.#visibles();
     const filtro = this.#usuarioId
       ? `👨‍🦱 ${esc(t.usuario)} <b>${esc(this.#usuarioId)}</b> — ✉️ ${esc(t.email)} <b>${this.#email ? ` ${esc(this.#email)}` : ''}</b>`
@@ -363,21 +414,23 @@ class UcjcPedidos extends HTMLElement {
         ? visibles
             .map((p) => {
               const totalUnidades = p.lineas.reduce((acc, l) => acc + (Number(l.cantidad) || 1), 0);
+              const tieneSeleccion = Boolean(idSel && p.lineas.some((l) => l.productoId === idSel));
               const itemsHtml = totalUnidades
                 ? this.#tablaProductosHtml(
                     p.lineas.map((l) => ({ ...l, cantidad: l.cantidad ?? 1 })),
                     p.moneda,
                     t.precioProducto,
                     t,
-                    compacta
+                    compacta,
+                    idSel
                   )
                 : `<p class="sin-productos">${esc(t.sinDetalle)}</p>`;
 
               return `
-                <li class="pedido-item">
+                <li class="pedido-item${tieneSeleccion ? ' coincide-seleccion' : ''}"${tieneSeleccion ? ' data-coincide-seleccion="true"' : ''}>
                   <details>
                     <summary>
-                      <span class="badge">${esc(p.pedidoId)}</span> · ${esc(t.total)} <b>${p.total.toFixed(2)} ${esc(p.moneda)}</b> · ${esc(t.productos(totalUnidades))}${this.#mostrarCampana && p.campaña ? ` · <span>${esc(t.campana)} <b>${esc(p.campaña)}</b></span>` : ''}
+                      <span class="badge">${esc(p.pedidoId)}</span> · ${esc(t.total)} <b>${p.total.toFixed(2)} ${esc(p.moneda)}</b> · ${esc(t.productos(totalUnidades))}${this.#mostrarCampana && p.campaña ? ` · <span>${esc(t.campana)} <b>${esc(p.campaña)}</b></span>` : ''}${tieneSeleccion ? ` · <span class="badge-seleccion">${esc(t.coincideSeleccion)}</span>` : ''}
                     </summary>
                     ${itemsHtml}
                     <span class="fecha" data-iso="${esc(p.creadoEn) || ''}">${esc(this.#formatearFecha(p.creadoEn))}</span>
@@ -426,6 +479,39 @@ class UcjcPedidos extends HTMLElement {
         </ul>`;
     })();
 
+    const productoSeleccionadoHtml = (() => {
+      if (!idSel) return '';
+
+      const { nombre, precio, momento } = this.#select;
+      let pedidosCoincidentes = 0;
+      let unidadesCoincidentes = 0;
+      for (const p of visibles) {
+        const coinciden = p.lineas.filter((l) => l.productoId === idSel);
+        if (coinciden.length) {
+          pedidosCoincidentes += 1;
+          unidadesCoincidentes += coinciden.reduce((sum, l) => sum + (Number(l.cantidad) || 0), 0);
+        }
+      }
+
+      const precioHtml =
+        precio !== null
+          ? ` · ${esc(t.precio)} <b>${precio.toFixed(2)} ${esc(this.#moneda.moneda)}</b>`
+          : '';
+      const momentoHtml = momento
+        ? ` · ${esc(t.fecha)} <b>${esc(this.#formatearFecha(momento))}</b>`
+        : '';
+      const correlacionHtml = this.#usuarioId
+        ? ` · <span data-seleccion-historial>${esc(
+            pedidosCoincidentes > 0
+              ? t.yaPedido(pedidosCoincidentes, unidadesCoincidentes)
+              : t.noPedidoAntes
+          )}</span>`
+        : '';
+
+      return `
+        <p class="pildora" data-seleccion="${esc(idSel)}">🛒 ${esc(t.seleccionado)} <b>${esc(nombre || idSel)}</b>${precioHtml}${momentoHtml}${correlacionHtml}</p>`;
+    })();
+
     this.shadowRoot.innerHTML = `
       <style>${css}</style>
       <div class="box" data-idioma="${esc(idioma)}" data-densidad="${esc(densidad)}">
@@ -434,6 +520,7 @@ class UcjcPedidos extends HTMLElement {
         ${campanaHtml}
         ${monedaHtml}
         ${preferenciasHtml}
+        ${productoSeleccionadoHtml}
         <div class="box2" data-carrito>${carritoHtml || `<b class="carrito-letras">${esc(t.carritoVacio)}</b>`}</div>
         <div class="box2">
           <ul>${lista}</ul>
@@ -498,8 +585,16 @@ class UcjcPedidos extends HTMLElement {
 //      });
       this.#onLike({
         detail: {
-          idioma: 'en',
+          idioma: 'es',
           densidad: 'comoda',
+        },
+      });
+      this.#onSel({
+        detail: {
+          productoId: 'prod-102',
+          nombre: 'Taza UCJC',
+          precio: 9.95,
+          momento: new Date().toISOString(),
         },
       });
     };
