@@ -3,6 +3,7 @@ const EVT_PED2 = 'ucjc:compra:pedido-confirmado@2'
 const EVT_SES = 'ucjc:identidad:sesion-cambiada@1';
 const EVT_CAMP = 'ucjc:descubrimiento:campana-cambiada@1';
 const EVT_MON = 'ucjc:descubrimiento:moneda-cambiada@1';
+const EVT_CAR = 'ucjc:compra:carrito-cambiado@1';
 
 // Evitamos romper la estructura y la inyección de código convirtiendo los caracteres especiales en entidades HTML eventos.
 const esc = (v) =>
@@ -19,19 +20,19 @@ const css = `
   /* Tarjeta exterior con el color de marca */
   .box { background:var(--ucjc-brand, #0b3d4a); border:1px solid var(--ucjc-edge, #0b3d4a); border-radius:var(--ucjc-radius, 6px); padding:var(--ucjc-space, 0.75rem) var(--ucjc-space-lg, 1.25rem); }
   /* Panel interior claro donde van la lista de pedidos y los botones */
-  .box2 { background:var(--ucjc-fog, #f3f6f4); border:1px solid var(--ucjc-mist, #e6ece8); border-radius:var(--ucjc-radius, 6px); padding:var(--ucjc-space, 0.75rem) var(--ucjc-space-lg, 1.25rem); }
+  .box2 { background:var(--ucjc-fog, #f3f6f4); border:1px solid var(--ucjc-mist, #e6ece8); border-radius:var(--ucjc-radius, 6px); padding:var(--ucjc-space, 0.75rem) var(--ucjc-space-lg, 1.25rem); margin:var(--ucjc-space, 0.75rem) 0; }
   /* Título principal ("Mis pedidos") con tipografía display del campus */
   h2 { margin:0 0 .35rem; font-family:var(--ucjc-font-display, Georgia, serif); font-size:1.15rem; font-weight:700; color:var(--ucjc-panel, #fbfcfb); }
+  /* Título del aviso de carrito pendiente dentro del panel claro */
+  .carrito-letras { margin:0 0 .45rem; font-family:var(--ucjc-font-display, Georgia, serif); font-size:1rem; font-weight:700; color:var(--ucjc-brand, #0b3d4a); }
   /* Línea con el usuario y correo electrónico autenticados */
   .meta { color:var(--ucjc-panel, #fbfcfb); font-size:.85rem; margin:0 0 var(--ucjc-space, 0.75rem); }
-  /* Etiqueta tipo píldora de la campaña global; color-mix crea fondo y borde semitransparentes */
-  .campana-activa { color:var(--ucjc-panel, #fbfcfb); font-size:.85rem; margin:-.25rem 0 var(--ucjc-space, 0.75rem); display:inline-block; background:color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 16%, transparent); border:1px solid color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 35%, transparent); border-radius:999px; padding:.15rem .65rem; }
-  /* Etiqueta tipo píldora de la moneda; color-mix crea fondo y borde semitransparentes */
-  .moneda-activa { color:var(--ucjc-panel, #fbfcfb); font-size:.85rem; margin:-.25rem 0 var(--ucjc-space, 0.75rem); display:inline-block; background:color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 16%, transparent); border:1px solid color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 35%, transparent); border-radius:999px; padding:.15rem .65rem; }
+  /* Etiqueta tipo píldora (campaña y moneda); color-mix crea fondo y borde semitransparentes */
+  .pildora { color:var(--ucjc-panel, #fbfcfb); font-size:.85rem; margin:-.25rem .35rem var(--ucjc-space, 0.75rem) 0; display:inline-block; background:color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 16%, transparent); border:1px solid color-mix(in srgb, var(--ucjc-panel, #fbfcfb) 35%, transparent); border-radius:999px; padding:.15rem .65rem; }
   /* Lista de pedidos sin viñetas ni sangría por defecto */
   ul { margin:.3rem 0; padding-left:0; list-style:none; }
   /* Tarjeta individual de cada pedido dentro de la lista */
-  li.pedido-item { margin:.45rem 0; background:var(--ucjc-panel, #fbfcfb); border:1px solid var(--ucjc-edge, #e6ece8); border-radius:var(--ucjc-radius, 6px); padding:.45rem var(--ucjc-space, 0.75rem); }
+  li.pedido-item { margin:.45rem 0; background:var(--ucjc-panel, #fbfcfb); border:1px solid var(--ucjc-edge, #0b3d4a); border-radius:var(--ucjc-radius, 6px); padding:.45rem var(--ucjc-space, 0.75rem); }
   /* Píldora con el ID del pedido (PED-...) */
   .badge { display:inline-block; background:var(--ucjc-brand, #0b3d4a); border-radius:999px; padding:.1rem .55rem; font-size:.75rem; color:var(--ucjc-panel, #fbfcfb); }
   /* Botones de acción ("Simular Pedido" y "Mostrar/Ocultar campaña") */
@@ -64,7 +65,8 @@ class UcjcPedidos extends HTMLElement {
   #email = null;
   #mostrarCampana = true;
   #campana = null;
-  #moneda = { moneda: 'EUR'};
+  #moneda = { moneda: 'EUR' };
+  #carrito = null;
   #quitarEscuchas = [];
   #agruparLineas(lineas) {
     if (!Array.isArray(lineas)) return []; // Evitamos errores si no es un array (null, undefined, etc.)
@@ -141,6 +143,22 @@ class UcjcPedidos extends HTMLElement {
     this.#pintar();
   };
 
+  #onCar = (e) => {
+    const d = e.detail || {};
+    const lineas = Array.isArray(d.lineas) ? d.lineas : [];
+    const totalCalculado = lineas.reduce((sum, l) => sum + (Number(l.cantidad) || 0), 0);
+    const totalLineas = Number.isFinite(Number(d.totalLineas))
+      ? Math.max(0, Number(d.totalLineas))
+      : totalCalculado;
+
+    this.#carrito = {
+      lineas,
+      totalLineas,
+      momento: d.momento ?? null,
+    };
+    this.#pintar();
+  };
+
   #escuchar(evento, manejador) {
     if (window.ucjcCampus?.version === '1') {
       return window.ucjcCampus.escuchar(evento, manejador);
@@ -161,6 +179,7 @@ class UcjcPedidos extends HTMLElement {
       this.#escuchar(EVT_SES, this.#onSes),
       this.#escuchar(EVT_CAMP, this.#onCamp),
       this.#escuchar(EVT_MON, this.#onMon),
+      this.#escuchar(EVT_CAR, this.#onCar),
     ];
     this.#pintar();
   }
@@ -216,7 +235,7 @@ class UcjcPedidos extends HTMLElement {
                 <li class="pedido-item">
                   <details>
                     <summary>
-                      <span class="badge">${esc(p.pedidoId)}</span> · Total: <b>${p.total.toFixed(2)} ${esc(p.moneda)}</b> · ${totalUnidades} Producto(s)${this.#mostrarCampana && p.campaña ? ` · <span class="campana">Campaña: <b>${esc(p.campaña)}</b></span>` : ''}
+                      <span class="badge">${esc(p.pedidoId)}</span> · Total: <b>${p.total.toFixed(2)} ${esc(p.moneda)}</b> · ${totalUnidades} Producto(s)${this.#mostrarCampana && p.campaña ? ` · <span>Campaña: <b>${esc(p.campaña)}</b></span>` : ''}
                     </summary>
                     ${itemsHtml}
                     <span class="fecha">${esc(p.creadoEn) || ''}</span>
@@ -228,13 +247,60 @@ class UcjcPedidos extends HTMLElement {
         
     const campanaHtml =
       this.#mostrarCampana && this.#campana?.activa && this.#campana?.etiqueta
-        ? `<p class="campana-activa" data-campana>🏷️ Campaña: <b>${esc(this.#campana.etiqueta)}</b></p>`
+        ? `<p class="pildora" data-campana>🏷️ Campaña: <b>${esc(this.#campana.etiqueta)}</b></p>`
         : '';
 
     const monedaHtml =
       this.#moneda
-        ? `<p class="moneda-activa" data-moneda>💱 Moneda Seleccionada: <b>${esc(this.#moneda.moneda)}</b></p>`
+        ? `<p class="pildora" data-moneda>💱 Moneda Seleccionada: <b>${esc(this.#moneda.moneda)}</b></p>`
         : '';
+    
+    const carritoHtml = (() => {
+      if (!this.#carrito) return '';
+      const { lineas, totalLineas, momento } = this.#carrito;
+      const totalUnidades = lineas.reduce((sum, l) => sum + (Number(l.cantidad) || 0), 0) || totalLineas;
+      if (lineas.length === 0 && totalUnidades === 0) return '';
+
+      const detalleCarrito = lineas.length
+        ? `<table class="productos-tabla">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th>Cantidad</th>
+                <th>Moneda</th>
+                <th>Precio</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${lineas
+                .map(
+                  (l) => `
+                <tr>
+                  <td>${esc(l.nombre) || '—'}</td>
+                  <td>${Number(l.cantidad) || 0}</td>
+                  <td>${esc(this.#moneda.moneda)}</td>
+                  <td>${Number(l.precio || 0).toFixed(2)} ${esc(this.#moneda.moneda)}</td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>`
+        : '<p class="sin-productos">Sin detalle de productos</p>';
+
+      return `
+        <h3 class="carrito-letras">«Tienes un carrito sin terminar»</h3>
+        <ul>
+          <li class="pedido-item">
+            <details>
+              <summary>
+                <span class="badge">Carrito pendiente</span> · ${totalUnidades} Producto(s)
+              </summary>
+              ${detalleCarrito}
+              <span class="fecha">${esc(momento) || ''}</span>
+            </details>
+          </li>
+        </ul>`;
+    })();
 
     this.shadowRoot.innerHTML = `
       <style>${css}</style>
@@ -243,6 +309,7 @@ class UcjcPedidos extends HTMLElement {
         <p class="meta">${filtro}</p>
         ${campanaHtml}
         ${monedaHtml}
+        <div class="box2" data-carrito>${carritoHtml || '<b class="carrito-letras">«No hay carrito pendiente»</b>'}</div>
         <div class="box2">
           <ul>${lista}</ul>
           <button type="button" data-a="demo">Simular Pedido</button>
@@ -282,6 +349,20 @@ class UcjcPedidos extends HTMLElement {
               cantidad: 1,
             }
           ],
+        },
+      });
+      this.#onCar({
+        detail: {
+          lineas: [
+            {
+              productoId: 'prod-103',
+              nombre: 'Bolígrafo UCJC',
+              precio: 2.50,
+              cantidad: 3,
+            }
+          ],
+          totalLineas: 3,
+          momento: new Date().toISOString(),
         },
       });
     };

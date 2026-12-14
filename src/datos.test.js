@@ -218,13 +218,14 @@ describe('ucjc-pedidos (Datos A)', () => {
       const el = document.createElement('ucjc-pedidos');
       document.body.appendChild(el);
 
-      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(5);
+      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(6);
       expect(Object.keys(handlers)).toEqual([
         'ucjc:compra:pedido-confirmado@1',
         'ucjc:compra:pedido-confirmado@2',
         'ucjc:identidad:sesion-cambiada@1',
         'ucjc:descubrimiento:campana-cambiada@1',
         'ucjc:descubrimiento:moneda-cambiada@1',
+        'ucjc:compra:carrito-cambiado@1',
       ]);
 
       handlers['ucjc:descubrimiento:moneda-cambiada@1']({ detail: { moneda: 'USD' } });
@@ -232,9 +233,140 @@ describe('ucjc-pedidos (Datos A)', () => {
 
       expect(desuscribir).not.toHaveBeenCalled();
       el.remove();
-      expect(desuscribir).toHaveBeenCalledTimes(5);
+      expect(desuscribir).toHaveBeenCalledTimes(6);
     } finally {
       delete window.ucjcCampus;
     }
+  });
+
+  it('comprueba que muestre el carrito, no hay acumulacion de historial y limpia el carrito según ucjc:compra:carrito-cambiado@1', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    const carritoInicial = el.shadowRoot.querySelector('[data-carrito]');
+    expect(carritoInicial.querySelector('.carrito-letras').textContent).toBe('«No hay carrito pendiente»');
+    expect(carritoInicial.querySelector('ul')).toBeNull();
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@1', {
+        detail: {
+          lineas: [{ productoId: 'prod-101', nombre: 'Camiseta UCJC', precio: 19.99, cantidad: 2 }],
+          totalLineas: 2,
+          momento: '2026-12-09T16:00:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const carrito = el.shadowRoot.querySelector('[data-carrito]');
+    expect(carrito).toBeTruthy();
+    expect(carrito.querySelector('.carrito-letras').textContent).toBe('«Tienes un carrito sin terminar»');
+    expect(carrito.querySelector('ul > li.pedido-item')).toBeTruthy();
+    expect(carrito.textContent).toContain('2 Producto(s)');
+    expect(carrito.textContent).toContain('Camiseta UCJC');
+    expect(carrito.textContent).toContain('19.99 EUR');
+    expect(carrito.textContent).toContain('2026-12-09T16:00:00+01:00');
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@1', {
+        detail: {
+          lineas: [{ productoId: 'prod-102', nombre: 'Taza UCJC', precio: 12.5, cantidad: 1 }],
+          totalLineas: 1,
+          momento: '2026-12-09T16:02:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const carritoActualizado = el.shadowRoot.querySelector('[data-carrito]');
+    expect(carritoActualizado.querySelectorAll('li.pedido-item')).toHaveLength(1);
+    expect(carritoActualizado.textContent).toContain('1 Producto(s)');
+    expect(carritoActualizado.textContent).toContain('Taza UCJC');
+    expect(carritoActualizado.textContent).not.toContain('Camiseta UCJC');
+
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@1', {
+        detail: {
+          lineas: [],
+          totalLineas: 0,
+          momento: '2026-12-09T16:05:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    const carritoVacio = el.shadowRoot.querySelector('[data-carrito]');
+    expect(carritoVacio.querySelector('.carrito-letras').textContent).toBe('«No hay carrito pendiente»');
+    expect(carritoVacio.querySelector('ul')).toBeNull();
+    expect(carritoVacio.querySelector('li.pedido-item')).toBeNull();
+  });
+
+  it('actualiza cantidades al añadir o quitar unidades de un producto en ucjc:compra:carrito-cambiado@1', async () => {
+    const cantidades = document.createElement('ucjc-pedidos');
+    document.body.appendChild(cantidades);
+
+    const emitirCarrito = async (lineas, totalLineas, momento) => {
+      window.dispatchEvent(
+        new CustomEvent('ucjc:compra:carrito-cambiado@1', {
+          detail: { lineas, totalLineas, momento },
+        })
+      );
+      await Promise.resolve();
+    };
+
+    await emitirCarrito(
+      [{ productoId: 'prod-102', nombre: 'Taza UCJC', precio: 12.5, cantidad: 3 }],
+      3,
+      '2026-12-09T16:10:00+01:00'
+    );
+
+    let carrito = cantidades.shadowRoot.querySelector('[data-carrito]');
+    let filas = carrito.querySelectorAll('.productos-tabla tbody tr');
+    expect(carrito.textContent).toContain('3 Producto(s)');
+    expect(filas).toHaveLength(1);
+    expect(filas[0].querySelectorAll('td')[0].textContent).toBe('Taza UCJC');
+    expect(filas[0].querySelectorAll('td')[1].textContent).toBe('3');
+
+    await emitirCarrito(
+      [
+        { productoId: 'prod-102', nombre: 'Taza UCJC', precio: 12.5, cantidad: 3 },
+        { productoId: 'prod-101', nombre: 'Camiseta UCJC', precio: 19.99, cantidad: 1 },
+      ],
+      4,
+      '2026-12-09T16:11:00+01:00'
+    );
+
+    carrito = cantidades.shadowRoot.querySelector('[data-carrito]');
+    filas = carrito.querySelectorAll('.productos-tabla tbody tr');
+    expect(carrito.textContent).toContain('4 Producto(s)');
+    expect(filas).toHaveLength(2);
+
+    await emitirCarrito(
+      [
+        { productoId: 'prod-102', nombre: 'Taza UCJC', precio: 12.5, cantidad: 2 },
+        { productoId: 'prod-101', nombre: 'Camiseta UCJC', precio: 19.99, cantidad: 1 },
+      ],
+      3,
+      '2026-12-09T16:12:00+01:00'
+    );
+
+    carrito = cantidades.shadowRoot.querySelector('[data-carrito]');
+    filas = carrito.querySelectorAll('.productos-tabla tbody tr');
+    expect(carrito.textContent).toContain('3 Producto(s)');
+    expect(filas[0].querySelectorAll('td')[0].textContent).toBe('Taza UCJC');
+    expect(filas[0].querySelectorAll('td')[1].textContent).toBe('2');
+
+    await emitirCarrito(
+      [{ productoId: 'prod-102', nombre: 'Taza UCJC', precio: 12.5, cantidad: 2 }],
+      2,
+      '2026-12-09T16:13:00+01:00'
+    );
+
+    carrito = cantidades.shadowRoot.querySelector('[data-carrito]');
+    filas = carrito.querySelectorAll('.productos-tabla tbody tr');
+    expect(carrito.textContent).toContain('2 Producto(s)');
+    expect(filas).toHaveLength(1);
+    expect(filas[0].querySelectorAll('td')[0].textContent).toBe('Taza UCJC');
+    expect(filas[0].querySelectorAll('td')[1].textContent).toBe('2');
   });
 });
