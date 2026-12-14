@@ -700,4 +700,4 @@ if (!customElements.get('ucjc-pedidos')) {
   customElements.define('ucjc-pedidos', UcjcPedidos);
 }
 
-export default { nombre: 'datos', version: '0.3.0' };
+export default { nombre: 'datos', version: '0.4.0' };

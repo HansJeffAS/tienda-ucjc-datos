@@ -7,7 +7,7 @@ describe('ucjc-pedidos (Datos A)', () => {
   });
 
   it('exporta metadatos y registra CE canónico', () => {
-    expect(mod).toEqual({ nombre: 'datos', version: '0.3.0' });
+    expect(mod).toEqual({ nombre: 'datos', version: '0.4.0' });
     expect(customElements.get('ucjc-pedidos')).toBeTruthy();
     expect(customElements.get('ucjc-datos')).toBeFalsy();
   });
