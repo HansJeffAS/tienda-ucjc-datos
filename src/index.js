@@ -9,6 +9,7 @@ const EVT_LIKE = 'ucjc:identidad:preferencias-cambiadas@1';
 const EVT_SEL = 'ucjc:descubrimiento:seleccion-cambiada@1';
 const EVT_CHECK = 'ucjc:compra:checkout-iniciado@1';
 const EVT_LIST = 'ucjc:datos:lista-pedidos-cambiada@1';
+const EVT_LIST2 = 'ucjc:datos:lista-pedidos-cambiada@2';
 
 const TEXTOS = {
   es: {
@@ -228,6 +229,9 @@ class UcjcPedidos extends HTMLElement {
   #checkout = { totalLineas: null, totalImporte: null, moneda: null, momento: null };
   #quitarEscuchas = [];
   #ultimaSync = null;
+  #revisiones = new Map();
+  #cargando = false;
+  #emisionEnCarga = false;
   #agruparLineas(lineas) {
     if (!Array.isArray(lineas)) return []; // Evitamos errores si no es un array (null, undefined, etc.)
     const mapa = new Map(); // Guardamos las líneas de pedido agrupadas por productoId o nombre y precio, sumando cantidades si se repite el mismo producto.
@@ -265,20 +269,25 @@ class UcjcPedidos extends HTMLElement {
     if (!this.#usuarioId || !d.usuarioId || d.usuarioId === this.#usuarioId) {
       this.#checkout = { totalLineas: null, totalImporte: null, moneda: null, momento: null };
     }
-    this.#pedidosCambiados();
+    const causa = this.#usuarioId && d.usuarioId === this.#usuarioId ? 'pedido' : null;
+    this.#pedidosCambiados(causa);
   };
 
   #onSes = (e) => {
     const d = e.detail || {};
-    if (!d.autenticado) {
+    const usuarioId = d.autenticado ? (d.usuario?.id ?? null) : null;
+    if (!usuarioId) {
       this.#usuarioId = null;
       this.#email = null;
-      this.#pedidosCambiados();
+      if (this.#cargando) this.#emisionEnCarga = true;
+      this.#pedidosCambiados('logout');
       return;
     }
-    this.#usuarioId = d.usuario?.id ?? null;
+    this.#usuarioId = usuarioId;
     this.#email = d.usuario?.email ?? null;
-    this.#pedidosCambiados();
+    const causa = this.#cargando ? 'carga' : 'login';
+    if (this.#cargando) this.#emisionEnCarga = true;
+    this.#pedidosCambiados(causa);
   };
 
   #onCamp = (e) => {
@@ -446,7 +455,7 @@ class UcjcPedidos extends HTMLElement {
     </table>`;
   }
 
-  #pedidosCambiados() {
+  #pedidosCambiados(causa = null) {
     const visibles = this.#visibles();
     const totalPedidos = visibles.length;
     const ultimoPedidoId = totalPedidos > 0 ? visibles[0].pedidoId : null;
@@ -461,6 +470,17 @@ class UcjcPedidos extends HTMLElement {
 
     this.#pintar();
     this.#emitir(EVT_LIST, detail);
+
+    if (causa) {
+      const clave = this.#usuarioId || null;
+      const revision = (this.#revisiones.get(clave) || 0) + 1;
+      this.#revisiones.set(clave, revision);
+      this.#emitir(EVT_LIST2, {
+        ...detail,
+        causa,
+        revision,
+      });
+    }
   }
 
   #escuchar(evento, manejador) {
@@ -485,6 +505,8 @@ class UcjcPedidos extends HTMLElement {
       console.warn('[datos] sin ucjcCampus v1; usando valores de reserva');
     }
     this.disconnectedCallback();
+    this.#cargando = true;
+    this.#emisionEnCarga = false;
     this.#quitarEscuchas = [
       this.#escuchar(EVT_PED, this.#onPed),
       this.#escuchar(EVT_PED2, this.#onPed),
@@ -497,7 +519,12 @@ class UcjcPedidos extends HTMLElement {
       this.#escuchar(EVT_SEL, this.#onSel),
       this.#escuchar(EVT_CHECK, this.#onCheck),
     ];
-    this.#pintar();
+    this.#cargando = false;
+    if (this.#usuarioId && !this.#emisionEnCarga) {
+      this.#pedidosCambiados('carga');
+    } else if (!this.#emisionEnCarga) {
+      this.#pintar();
+    }
   }
 
   disconnectedCallback() {
@@ -776,4 +803,4 @@ if (!customElements.get('ucjc-pedidos')) {
   customElements.define('ucjc-pedidos', UcjcPedidos);
 }
 
-export default { nombre: 'datos', version: '0.4.0' };
+export default { nombre: 'datos', version: '0.5.0' };

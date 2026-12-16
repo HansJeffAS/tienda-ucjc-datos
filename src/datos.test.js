@@ -7,7 +7,7 @@ describe('ucjc-pedidos (Datos A)', () => {
   });
 
   it('exporta metadatos y registra CE canónico', () => {
-    expect(mod).toEqual({ nombre: 'datos', version: '0.4.0' });
+    expect(mod).toEqual({ nombre: 'datos', version: '0.5.0' });
     expect(customElements.get('ucjc-pedidos')).toBeTruthy();
     expect(customElements.get('ucjc-datos')).toBeFalsy();
   });
@@ -1142,7 +1142,7 @@ describe('ucjc-pedidos (Datos A)', () => {
         },
       });
 
-      expect(emitir).toHaveBeenCalledTimes(2);
+      expect(emitir).toHaveBeenCalledTimes(4);
       expect(emitir).toHaveBeenNthCalledWith(
         1,
         'ucjc:datos:lista-pedidos-cambiada@1',
@@ -1154,6 +1154,17 @@ describe('ucjc-pedidos (Datos A)', () => {
       );
       expect(emitir).toHaveBeenNthCalledWith(
         2,
+        'ucjc:datos:lista-pedidos-cambiada@2',
+        expect.objectContaining({
+          usuarioId: 'u-campus',
+          totalPedidos: 0,
+          ultimoPedidoId: null,
+          causa: 'login',
+          revision: 1,
+        })
+      );
+      expect(emitir).toHaveBeenNthCalledWith(
+        3,
         'ucjc:datos:lista-pedidos-cambiada@1',
         expect.objectContaining({
           usuarioId: 'u-campus',
@@ -1161,11 +1172,285 @@ describe('ucjc-pedidos (Datos A)', () => {
           ultimoPedidoId: 'PED-CAMPUS-1',
         })
       );
+      expect(emitir).toHaveBeenNthCalledWith(
+        4,
+        'ucjc:datos:lista-pedidos-cambiada@2',
+        expect.objectContaining({
+          usuarioId: 'u-campus',
+          totalPedidos: 1,
+          ultimoPedidoId: 'PED-CAMPUS-1',
+          causa: 'pedido',
+          revision: 2,
+        })
+      );
 
       const resumenEn = el.shadowRoot.querySelector('[data-resumen-pedidos]');
       expect(resumenEn.textContent).toContain('Total orders:');
       expect(resumenEn.textContent).toContain('Last order:');
       expect(resumenEn.querySelector('[data-a="refrescar"]').textContent).toContain('Refresh');
+    } finally {
+      delete window.ucjcCampus;
+    }
+  });
+
+  it('emite ucjc:datos:lista-pedidos-cambiada@2 con causa y revision estrictamente creciente por usuario y para null tras logout', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    const eventosV1 = [];
+    const eventosV2 = [];
+    const onV1 = (e) => eventosV1.push(e.detail);
+    const onV2 = (e) => eventosV2.push(e.detail);
+    window.addEventListener('ucjc:datos:lista-pedidos-cambiada@1', onV1);
+    window.addEventListener('ucjc:datos:lista-pedidos-cambiada@2', onV2);
+
+    try {
+      // Pedido sin sesión no emite @2 (solo @1)
+      window.dispatchEvent(
+        new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+          detail: {
+            pedidoId: 'PED-SIN-SESION',
+            usuarioId: 'u-123',
+            creadoEn: '2026-12-14T15:50:00+01:00',
+            total: 10,
+            moneda: 'EUR',
+            lineas: [{ productoId: 'p0', nombre: 'Llavero', precio: 10, cantidad: 1 }],
+          },
+        })
+      );
+      expect(eventosV1).toHaveLength(1);
+      expect(eventosV2).toHaveLength(0);
+
+      // Login de u-123: recupera el pedido ya guardado en almacén con causa "login" y revision 1
+      window.dispatchEvent(
+        new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+          detail: {
+            autenticado: true,
+            usuario: { id: 'u-123', email: 'u123@ucjc.edu' },
+          },
+        })
+      );
+      expect(eventosV2).toHaveLength(1);
+      expect(eventosV2[0]).toMatchObject({
+        usuarioId: 'u-123',
+        totalPedidos: 1,
+        ultimoPedidoId: 'PED-SIN-SESION',
+        causa: 'login',
+        revision: 1,
+      });
+      expect(Number.isNaN(Date.parse(eventosV2[0].momento))).toBe(false);
+
+      // Pedido de otro usuario con sesión abierta no debe emitir @2 para u-123
+      window.dispatchEvent(
+        new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+          detail: {
+            pedidoId: 'PED-OTRO-USER',
+            usuarioId: 'u-999',
+            creadoEn: '2026-12-14T15:55:00+01:00',
+            total: 15,
+            moneda: 'EUR',
+            lineas: [{ productoId: 'p9', nombre: 'Gorra', precio: 15, cantidad: 1 }],
+          },
+        })
+      );
+      expect(eventosV2).toHaveLength(1);
+
+      // Pedido confirmado @1 y @2 para u-123: causa "pedido", revision 2 y 3
+      window.dispatchEvent(
+        new CustomEvent('ucjc:compra:pedido-confirmado@1', {
+          detail: {
+            pedidoId: 'PED-2026-1213',
+            usuarioId: 'u-123',
+            creadoEn: '2026-12-14T15:58:00+01:00',
+            total: 20,
+            moneda: 'EUR',
+            lineas: [{ productoId: 'p1', nombre: 'Taza', precio: 20, cantidad: 1 }],
+          },
+        })
+      );
+      window.dispatchEvent(
+        new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+          detail: {
+            pedidoId: 'PED-2026-1214',
+            usuarioId: 'u-123',
+            creadoEn: '2026-12-14T16:00:00+01:00',
+            total: 35,
+            moneda: 'EUR',
+            lineas: [{ productoId: 'p2', nombre: 'Sudadera', precio: 35, cantidad: 1 }],
+          },
+        })
+      );
+
+      expect(eventosV2).toHaveLength(3);
+      expect(eventosV2[1]).toMatchObject({
+        usuarioId: 'u-123',
+        totalPedidos: 2,
+        ultimoPedidoId: 'PED-2026-1213',
+        causa: 'pedido',
+        revision: 2,
+      });
+      expect(eventosV2[2]).toMatchObject({
+        usuarioId: 'u-123',
+        totalPedidos: 3,
+        ultimoPedidoId: 'PED-2026-1214',
+        causa: 'pedido',
+        revision: 3,
+      });
+
+      // Logout: serie aparte para usuarioId: null empezando en revision 1
+      window.dispatchEvent(
+        new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+          detail: { autenticado: false, usuario: null },
+        })
+      );
+      expect(eventosV2).toHaveLength(4);
+      expect(eventosV2[3]).toMatchObject({
+        usuarioId: null,
+        totalPedidos: 0,
+        ultimoPedidoId: null,
+        causa: 'logout',
+        revision: 1,
+      });
+
+      // Segundo login de u-123: conserva pedidos y sigue la serie en revision 4
+      window.dispatchEvent(
+        new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+          detail: {
+            autenticado: true,
+            usuario: { id: 'u-123', email: 'u123@ucjc.edu' },
+          },
+        })
+      );
+      expect(eventosV2).toHaveLength(5);
+      expect(eventosV2[4]).toMatchObject({
+        usuarioId: 'u-123',
+        totalPedidos: 3,
+        ultimoPedidoId: 'PED-2026-1214',
+        causa: 'login',
+        revision: 4,
+      });
+
+      // Login de otro usuario u-999: su propia serie empieza en revision 1
+      window.dispatchEvent(
+        new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+          detail: {
+            autenticado: true,
+            usuario: { id: 'u-999', email: 'u999@ucjc.edu' },
+          },
+        })
+      );
+      expect(eventosV2).toHaveLength(6);
+      expect(eventosV2[5]).toMatchObject({
+        usuarioId: 'u-999',
+        totalPedidos: 1,
+        ultimoPedidoId: 'PED-OTRO-USER',
+        causa: 'login',
+        revision: 1,
+      });
+
+      // Segundo logout: la serie de null avanza a revision 2
+      window.dispatchEvent(
+        new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+          detail: { autenticado: false, usuario: null },
+        })
+      );
+      expect(eventosV2).toHaveLength(7);
+      expect(eventosV2[6]).toMatchObject({
+        usuarioId: null,
+        totalPedidos: 0,
+        ultimoPedidoId: null,
+        causa: 'logout',
+        revision: 2,
+      });
+    } finally {
+      window.removeEventListener('ucjc:datos:lista-pedidos-cambiada@1', onV1);
+      window.removeEventListener('ucjc:datos:lista-pedidos-cambiada@2', onV2);
+    }
+  });
+
+  it('emite ucjc:datos:lista-pedidos-cambiada@2 con causa "carga" al montar la pieza con sesión ya abierta', () => {
+    const emitir = vi.fn();
+    window.ucjcCampus = {
+      version: '1',
+      escuchar: vi.fn((evento, manejador) => {
+        if (evento === 'ucjc:compra:pedido-confirmado@2') {
+          manejador({
+            detail: {
+              pedidoId: 'PED-PRE-1',
+              usuarioId: 'u-carga',
+              creadoEn: '2026-12-14T14:00:00+01:00',
+              total: 18,
+              moneda: 'EUR',
+              lineas: [{ productoId: 'p1', nombre: 'Libreta', precio: 18, cantidad: 1 }],
+            },
+          });
+        }
+        if (evento === 'ucjc:identidad:sesion-cambiada@1') {
+          manejador({
+            detail: {
+              autenticado: true,
+              usuario: { id: 'u-carga', email: 'carga@ucjc.edu' },
+            },
+          });
+        }
+        return () => {};
+      }),
+      emitir,
+    };
+
+    try {
+      const el = document.createElement('ucjc-pedidos');
+      document.body.appendChild(el);
+
+      expect(emitir).toHaveBeenCalledTimes(3);
+      expect(emitir).toHaveBeenNthCalledWith(
+        1,
+        'ucjc:datos:lista-pedidos-cambiada@1',
+        expect.objectContaining({
+          usuarioId: null,
+          totalPedidos: 0,
+          ultimoPedidoId: null,
+        })
+      );
+      expect(emitir).toHaveBeenNthCalledWith(
+        2,
+        'ucjc:datos:lista-pedidos-cambiada@1',
+        expect.objectContaining({
+          usuarioId: 'u-carga',
+          totalPedidos: 1,
+          ultimoPedidoId: 'PED-PRE-1',
+        })
+      );
+      expect(emitir).toHaveBeenNthCalledWith(
+        3,
+        'ucjc:datos:lista-pedidos-cambiada@2',
+        expect.objectContaining({
+          usuarioId: 'u-carga',
+          totalPedidos: 1,
+          ultimoPedidoId: 'PED-PRE-1',
+          causa: 'carga',
+          revision: 1,
+        })
+      );
+
+      // Reconectar la pieza ya autenticada sin replay vuelve a emitir causa "carga" con revision 2
+      emitir.mockClear();
+      window.ucjcCampus.escuchar = vi.fn(() => () => {});
+      el.remove();
+      document.body.appendChild(el);
+
+      expect(emitir).toHaveBeenCalledTimes(2);
+      expect(emitir).toHaveBeenNthCalledWith(
+        2,
+        'ucjc:datos:lista-pedidos-cambiada@2',
+        expect.objectContaining({
+          usuarioId: 'u-carga',
+          totalPedidos: 1,
+          ultimoPedidoId: 'PED-PRE-1',
+          causa: 'carga',
+          revision: 2,
+        })
+      );
     } finally {
       delete window.ucjcCampus;
     }
