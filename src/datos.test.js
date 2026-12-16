@@ -218,7 +218,7 @@ describe('ucjc-pedidos (Datos A)', () => {
       const el = document.createElement('ucjc-pedidos');
       document.body.appendChild(el);
 
-      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(9);
+      expect(window.ucjcCampus.escuchar).toHaveBeenCalledTimes(10);
       expect(Object.keys(handlers)).toEqual([
         'ucjc:compra:pedido-confirmado@1',
         'ucjc:compra:pedido-confirmado@2',
@@ -226,6 +226,7 @@ describe('ucjc-pedidos (Datos A)', () => {
         'ucjc:descubrimiento:campana-cambiada@1',
         'ucjc:descubrimiento:moneda-cambiada@1',
         'ucjc:compra:carrito-cambiado@1',
+        'ucjc:compra:carrito-cambiado@2',
         'ucjc:identidad:preferencias-cambiadas@1',
         'ucjc:descubrimiento:seleccion-cambiada@1',
         'ucjc:compra:checkout-iniciado@1',
@@ -236,7 +237,7 @@ describe('ucjc-pedidos (Datos A)', () => {
 
       expect(desuscribir).not.toHaveBeenCalled();
       el.remove();
-      expect(desuscribir).toHaveBeenCalledTimes(9);
+      expect(desuscribir).toHaveBeenCalledTimes(10);
     } finally {
       delete window.ucjcCampus;
     }
@@ -375,6 +376,133 @@ describe('ucjc-pedidos (Datos A)', () => {
     expect(filas).toHaveLength(1);
     expect(filas[0].querySelectorAll('td')[0].textContent).toBe('Taza UCJC');
     expect(filas[0].querySelectorAll('td')[1].textContent).toBe('2');
+  });
+
+  it('escucha ucjc:compra:carrito-cambiado@2 usando su moneda explícita y respeta el escenario camiseta sin romper @1', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    // 1. Add camiseta en EUR (@2)
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@2', {
+        detail: {
+          lineas: [{ productoId: 'prod-101', nombre: 'Camiseta UCJC', precio: 10, cantidad: 1 }],
+          totalLineas: 1,
+          moneda: 'EUR',
+          momento: '2026-12-14T12:55:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    let carrito = el.shadowRoot.querySelector('[data-carrito]');
+    let filas = carrito.querySelectorAll('.productos-tabla tbody tr');
+    expect(carrito.textContent).toContain('1 Producto(s)');
+    expect(filas).toHaveLength(1);
+    expect([...filas[0].querySelectorAll('td')].map((td) => td.textContent)).toEqual([
+      'Camiseta UCJC',
+      '1',
+      'EUR',
+      '10.00 EUR',
+    ]);
+
+    // 2. Moneda -> USD y Compra reexpresa y añade la misma camiseta (@2)
+    // Aunque moneda-cambiada@1 no haya llegado aún o sea distinta, @2 usa su propia moneda explícita
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@2', {
+        detail: {
+          lineas: [{ productoId: 'prod-101', nombre: 'Camiseta UCJC', precio: 21.99, cantidad: 2 }],
+          totalLineas: 2,
+          moneda: 'USD',
+          momento: '2026-12-14T13:00:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    carrito = el.shadowRoot.querySelector('[data-carrito]');
+    filas = carrito.querySelectorAll('.productos-tabla tbody tr');
+    expect(carrito.textContent).toContain('2 Producto(s)');
+    expect(filas).toHaveLength(1);
+    expect([...filas[0].querySelectorAll('td')].map((td) => td.textContent)).toEqual([
+      'Camiseta UCJC',
+      '2',
+      'USD',
+      '21.99 USD',
+    ]);
+
+    // 3. Moneda -> EUR + add otra vez: 1 línea, qty 3 en EUR
+    window.dispatchEvent(
+      new CustomEvent('ucjc:descubrimiento:moneda-cambiada@1', {
+        detail: { moneda: 'EUR', momento: '2026-12-14T13:02:00+01:00' },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@2', {
+        detail: {
+          lineas: [{ productoId: 'prod-101', nombre: 'Camiseta UCJC', precio: 10, cantidad: 3 }],
+          totalLineas: 3,
+          moneda: 'EUR',
+          momento: '2026-12-14T13:03:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    carrito = el.shadowRoot.querySelector('[data-carrito]');
+    filas = carrito.querySelectorAll('.productos-tabla tbody tr');
+    expect(carrito.textContent).toContain('3 Producto(s)');
+    expect(filas).toHaveLength(1);
+    expect([...filas[0].querySelectorAll('td')].map((td) => td.textContent)).toEqual([
+      'Camiseta UCJC',
+      '3',
+      'EUR',
+      '10.00 EUR',
+    ]);
+
+    // @1 sigue funcionando y usa la moneda activa del catálogo cuando no trae moneda propia
+    window.dispatchEvent(
+      new CustomEvent('ucjc:descubrimiento:moneda-cambiada@1', {
+        detail: { moneda: 'GBP', momento: '2026-12-14T13:04:00+01:00' },
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@1', {
+        detail: {
+          lineas: [{ productoId: 'prod-102', nombre: 'Taza UCJC', precio: 8.5, cantidad: 1 }],
+          totalLineas: 1,
+          momento: '2026-12-14T13:04:30+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    carrito = el.shadowRoot.querySelector('[data-carrito]');
+    filas = carrito.querySelectorAll('.productos-tabla tbody tr');
+    expect(filas).toHaveLength(1);
+    expect([...filas[0].querySelectorAll('td')].map((td) => td.textContent)).toEqual([
+      'Taza UCJC',
+      '1',
+      'GBP',
+      '8.50 GBP',
+    ]);
+
+    // Carrito vacío por @2 limpia la vista
+    window.dispatchEvent(
+      new CustomEvent('ucjc:compra:carrito-cambiado@2', {
+        detail: {
+          lineas: [],
+          totalLineas: 0,
+          moneda: 'EUR',
+          momento: '2026-12-14T13:05:00+01:00',
+        },
+      })
+    );
+    await Promise.resolve();
+
+    carrito = el.shadowRoot.querySelector('[data-carrito]');
+    expect(carrito.querySelector('.carrito-letras').textContent).toBe('«No hay carrito pendiente»');
+    expect(carrito.querySelector('ul')).toBeNull();
   });
 
   it('cambia etiquetas, densidad y formato de fechas según ucjc:identidad:preferencias-cambiadas@1', async () => {
@@ -840,5 +968,206 @@ describe('ucjc-pedidos (Datos A)', () => {
     );
     await Promise.resolve();
     expect(el.shadowRoot.querySelector('[data-checkout]')).toBeNull();
+  });
+
+  it('emite ucjc:datos:lista-pedidos-cambiada@1 en login, pedido-confirmado@1/@2, logout (F-FLU) y refresco', async () => {
+    const el = document.createElement('ucjc-pedidos');
+    document.body.appendChild(el);
+
+    const eventos = [];
+    const onLista = (e) => eventos.push(e.detail);
+    window.addEventListener('ucjc:datos:lista-pedidos-cambiada@1', onLista);
+
+    try {
+      // Pedido previo de otro usuario antes de iniciar sesión
+      window.dispatchEvent(
+        new CustomEvent('ucjc:compra:pedido-confirmado@1', {
+          detail: {
+            pedidoId: 'PED-OTRO-1',
+            usuarioId: 'u-otro',
+            creadoEn: '2026-12-09T15:00:00Z',
+            total: 10,
+            moneda: 'EUR',
+            lineas: [],
+          },
+        })
+      );
+      expect(eventos).toHaveLength(1);
+      expect(eventos[0]).toMatchObject({
+        usuarioId: null,
+        totalPedidos: 0,
+        ultimoPedidoId: null,
+      });
+      expect(Number.isNaN(Date.parse(eventos[0].momento))).toBe(false);
+
+      // Login de u-123: lista vacía inicialmente (no cuenta los de u-otro)
+      window.dispatchEvent(
+        new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+          detail: {
+            autenticado: true,
+            usuario: { id: 'u-123', email: 'u123@ucjc.edu' },
+          },
+        })
+      );
+      expect(eventos).toHaveLength(2);
+      expect(eventos[1]).toMatchObject({
+        usuarioId: 'u-123',
+        totalPedidos: 0,
+        ultimoPedidoId: null,
+      });
+
+      const resumenInicial = el.shadowRoot.querySelector('[data-resumen-pedidos]');
+      expect(resumenInicial.getAttribute('data-total-pedidos')).toBe('0');
+      expect(resumenInicial.textContent).toContain('No hay pedidos realizados');
+
+      // Pedido confirmado @1 y @2 para u-123
+      window.dispatchEvent(
+        new CustomEvent('ucjc:compra:pedido-confirmado@1', {
+          detail: {
+            pedidoId: 'PED-2026-1100',
+            usuarioId: 'u-123',
+            creadoEn: '2026-12-09T16:20:00+01:00',
+            total: 20,
+            moneda: 'EUR',
+            lineas: [{ productoId: 'p1', nombre: 'Taza', precio: 20, cantidad: 1 }],
+          },
+        })
+      );
+      window.dispatchEvent(
+        new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+          detail: {
+            pedidoId: 'PED-2026-1101',
+            usuarioId: 'u-123',
+            creadoEn: '2026-12-09T16:25:00+01:00',
+            total: 35,
+            moneda: 'EUR',
+            lineas: [{ productoId: 'p2', nombre: 'Sudadera', precio: 35, cantidad: 1 }],
+          },
+        })
+      );
+
+      expect(eventos).toHaveLength(4);
+      expect(eventos[2]).toMatchObject({
+        usuarioId: 'u-123',
+        totalPedidos: 1,
+        ultimoPedidoId: 'PED-2026-1100',
+      });
+      expect(eventos[3]).toMatchObject({
+        usuarioId: 'u-123',
+        totalPedidos: 2,
+        ultimoPedidoId: 'PED-2026-1101',
+      });
+
+      // Duplicado no vuelve a emitir
+      window.dispatchEvent(
+        new CustomEvent('ucjc:compra:pedido-confirmado@2', {
+          detail: {
+            pedidoId: 'PED-2026-1101',
+            usuarioId: 'u-123',
+            creadoEn: '2026-12-09T16:25:00+01:00',
+            total: 35,
+            moneda: 'EUR',
+            lineas: [{ productoId: 'p2', nombre: 'Sudadera', precio: 35, cantidad: 1 }],
+          },
+        })
+      );
+      expect(eventos).toHaveLength(4);
+
+      const resumenConPedidos = el.shadowRoot.querySelector('[data-resumen-pedidos]');
+      expect(resumenConPedidos.getAttribute('data-total-pedidos')).toBe('2');
+      expect(resumenConPedidos.textContent).toContain('2');
+      expect(resumenConPedidos.textContent).toContain('PED-2026-1101');
+      expect(resumenConPedidos.querySelector('[data-sync-iso]').getAttribute('data-sync-iso')).toBe(
+        eventos[3].momento
+      );
+
+      // Refresco manual
+      el.shadowRoot.querySelector('[data-a="refrescar"]').click();
+      expect(eventos).toHaveLength(5);
+      expect(eventos[4]).toMatchObject({
+        usuarioId: 'u-123',
+        totalPedidos: 2,
+        ultimoPedidoId: 'PED-2026-1101',
+      });
+
+      // Logout (F-FLU: lista vacía, usuarioId null y totalPedidos 0)
+      window.dispatchEvent(
+        new CustomEvent('ucjc:identidad:sesion-cambiada@1', {
+          detail: { autenticado: false, usuario: null },
+        })
+      );
+      expect(eventos).toHaveLength(6);
+      expect(eventos[5]).toMatchObject({
+        usuarioId: null,
+        totalPedidos: 0,
+        ultimoPedidoId: null,
+      });
+      expect(el.shadowRoot.querySelectorAll('li.pedido-item')).toHaveLength(0);
+      expect(el.shadowRoot.querySelector('[data-resumen-pedidos]').getAttribute('data-total-pedidos')).toBe('0');
+    } finally {
+      window.removeEventListener('ucjc:datos:lista-pedidos-cambiada@1', onLista);
+    }
+  });
+
+  it('usa window.ucjcCampus.emitir v1 para ucjc:datos:lista-pedidos-cambiada@1 y traduce el resumen', async () => {
+    const handlers = {};
+    const emitir = vi.fn();
+    window.ucjcCampus = {
+      version: '1',
+      escuchar: vi.fn((evento, manejador) => {
+        handlers[evento] = manejador;
+        return () => {};
+      }),
+      emitir,
+    };
+
+    try {
+      const el = document.createElement('ucjc-pedidos');
+      document.body.appendChild(el);
+
+      handlers['ucjc:identidad:preferencias-cambiadas@1']({
+        detail: { idioma: 'en', densidad: 'comoda', momento: '2026-12-09T16:20:00+01:00' },
+      });
+      handlers['ucjc:identidad:sesion-cambiada@1']({
+        detail: { autenticado: true, usuario: { id: 'u-campus', email: 'c@ucjc.edu' } },
+      });
+      handlers['ucjc:compra:pedido-confirmado@2']({
+        detail: {
+          pedidoId: 'PED-CAMPUS-1',
+          usuarioId: 'u-campus',
+          creadoEn: '2026-12-09T16:25:00+01:00',
+          total: 42,
+          moneda: 'EUR',
+          lineas: [{ productoId: 'p1', nombre: 'Notebook', precio: 42, cantidad: 1 }],
+        },
+      });
+
+      expect(emitir).toHaveBeenCalledTimes(2);
+      expect(emitir).toHaveBeenNthCalledWith(
+        1,
+        'ucjc:datos:lista-pedidos-cambiada@1',
+        expect.objectContaining({
+          usuarioId: 'u-campus',
+          totalPedidos: 0,
+          ultimoPedidoId: null,
+        })
+      );
+      expect(emitir).toHaveBeenNthCalledWith(
+        2,
+        'ucjc:datos:lista-pedidos-cambiada@1',
+        expect.objectContaining({
+          usuarioId: 'u-campus',
+          totalPedidos: 1,
+          ultimoPedidoId: 'PED-CAMPUS-1',
+        })
+      );
+
+      const resumenEn = el.shadowRoot.querySelector('[data-resumen-pedidos]');
+      expect(resumenEn.textContent).toContain('Total orders:');
+      expect(resumenEn.textContent).toContain('Last order:');
+      expect(resumenEn.querySelector('[data-a="refrescar"]').textContent).toContain('Refresh');
+    } finally {
+      delete window.ucjcCampus;
+    }
   });
 });

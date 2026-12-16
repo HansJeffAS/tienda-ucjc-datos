@@ -4,9 +4,11 @@ const EVT_SES = 'ucjc:identidad:sesion-cambiada@1';
 const EVT_CAMP = 'ucjc:descubrimiento:campana-cambiada@1';
 const EVT_MON = 'ucjc:descubrimiento:moneda-cambiada@1';
 const EVT_CAR = 'ucjc:compra:carrito-cambiado@1';
+const EVT_CAR2 = 'ucjc:compra:carrito-cambiado@2';
 const EVT_LIKE = 'ucjc:identidad:preferencias-cambiadas@1';
 const EVT_SEL = 'ucjc:descubrimiento:seleccion-cambiada@1';
 const EVT_CHECK = 'ucjc:compra:checkout-iniciado@1';
+const EVT_LIST = 'ucjc:datos:lista-pedidos-cambiada@1';
 
 const TEXTOS = {
   es: {
@@ -42,6 +44,10 @@ const TEXTOS = {
     coincideSeleccion: 'Coincide con selección',
     checkoutBadge: '«Pedido en curso»',
     checkoutTitulo: 'Preparando «Mis pedidos» · Esperando confirmación del pedido…',
+    totalPedidos: 'Pedidos totales:',
+    resumenSinPedidos: 'No hay pedidos realizados',
+    ultimoPedido: 'Último pedido:',
+    refrescar: 'Refrescar',
   },
   en: {
     titulo: 'My orders',
@@ -76,6 +82,10 @@ const TEXTOS = {
     coincideSeleccion: 'Matches selection',
     checkoutBadge: '«Order in progress»',
     checkoutTitulo: 'Preparing «My orders» · Waiting for order confirmation…',
+    totalPedidos: 'Total orders:',
+    ultimoPedido: 'Last order:',
+    resumenSinPedidos: 'No orders have been placed',
+    refrescar: 'Refresh',
   },
   lt: {
     titulo: 'Mano užsakymai',
@@ -110,6 +120,10 @@ const TEXTOS = {
     coincideSeleccion: 'Atitinka pasirinkimą',
     checkoutBadge: '«Užsakymas vykdomas»',
     checkoutTitulo: 'Ruošiamas «Mano užsakymai» · Laukiama užsakymo patvirtinimo…',
+    totalPedidos: 'Iš viso užsakymų:',
+    ultimoPedido: 'Paskutinis užsakymas:',
+    resumenSinPedidos: 'Užsakymai nepateikti',
+    refrescar: 'Atnaujinti',
   },
 };
 
@@ -145,8 +159,10 @@ const css = `
   .badge { display:inline-block; background:var(--ucjc-brand, #0b3d4a); border-radius:999px; padding:.1rem .55rem; font-size:.75rem; color:var(--ucjc-panel, #fbfcfb); }
   /* Botones de acción ("Simular Pedido" y "Mostrar/Ocultar campaña") */
   button { font:inherit; border:1px solid var(--ucjc-brand, #0b3d4a); border-radius:var(--ucjc-radius, 6px); padding:.4rem var(--ucjc-space, 0.75rem); cursor:pointer; background:var(--ucjc-brand, #0b3d4a); color:var(--ucjc-panel, #fbfcfb); margin-top:.5rem; transition:background .2s var(--ucjc-ease, ease); }
+  .pildorabutton { font:inherit; border:1px solid var(--ucjc-brand, #0b3d4a); border-radius:var(--ucjc-radius, 6px); padding:.2rem var(--ucjc-space, 0.75rem); cursor:pointer; background:var(--ucjc-brand, #0b3d4a); color:var(--ucjc-panel, #fbfcfb); margin-top:0; flex-shrink:0; transition:background .2s var(--ucjc-ease, ease); }
   /* Cambio de color al pasar el ratón por encima del botón */
   button:hover { background:var(--ucjc-brand-bright, #146b7a); border-color:var(--ucjc-brand-bright, #146b7a); }
+  .pildorabutton:hover { background:var(--ucjc-brand-bright, #146b7a); border-color:var(--ucjc-brand-bright, #146b7a); }
   /* Contorno visible al navegar a los botones con teclado (Tab) */
   button:focus-visible { outline:2px solid var(--ucjc-brand-bright, #146b7a); outline-offset:2px; }
   /* Cabecera desplegable de cada pedido: cursor de mano y evita seleccionar texto al hacer clic */
@@ -196,6 +212,7 @@ const css = `
   .box[data-densidad="compacta"] .badge-checkout { font-size:.68rem; padding:.05rem .4rem; }
   .box[data-densidad="compacta"] .checkout-resumen { margin:.2rem 0 .15rem; font-size:.78rem; }
   .box[data-densidad="compacta"] .checkout-spinner { top:.38rem; right:.45rem; width:12px; height:12px; }
+  [data-resumen-pedidos] { display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; }
 `;
 
 class UcjcPedidos extends HTMLElement {
@@ -210,6 +227,7 @@ class UcjcPedidos extends HTMLElement {
   #select = { productoId: null, nombre: null, precio: null, momento: null };
   #checkout = { totalLineas: null, totalImporte: null, moneda: null, momento: null };
   #quitarEscuchas = [];
+  #ultimaSync = null;
   #agruparLineas(lineas) {
     if (!Array.isArray(lineas)) return []; // Evitamos errores si no es un array (null, undefined, etc.)
     const mapa = new Map(); // Guardamos las líneas de pedido agrupadas por productoId o nombre y precio, sumando cantidades si se repite el mismo producto.
@@ -247,7 +265,7 @@ class UcjcPedidos extends HTMLElement {
     if (!this.#usuarioId || !d.usuarioId || d.usuarioId === this.#usuarioId) {
       this.#checkout = { totalLineas: null, totalImporte: null, moneda: null, momento: null };
     }
-    this.#pintar();
+    this.#pedidosCambiados();
   };
 
   #onSes = (e) => {
@@ -255,12 +273,12 @@ class UcjcPedidos extends HTMLElement {
     if (!d.autenticado) {
       this.#usuarioId = null;
       this.#email = null;
-      this.#pintar();
+      this.#pedidosCambiados();
       return;
     }
     this.#usuarioId = d.usuario?.id ?? null;
     this.#email = d.usuario?.email ?? null;
-    this.#pintar();
+    this.#pedidosCambiados();
   };
 
   #onCamp = (e) => {
@@ -292,13 +310,20 @@ class UcjcPedidos extends HTMLElement {
     const d = e.detail || {};
     const lineas = Array.isArray(d.lineas) ? d.lineas : [];
     const totalCalculado = lineas.reduce((sum, l) => sum + (Number(l.cantidad) || 0), 0);
-    const totalLineas = Number.isFinite(Number(d.totalLineas))
-      ? Math.max(0, Number(d.totalLineas))
-      : totalCalculado;
+    const rawTotalLineas = d.totalLineas;
+    const totalLineas =
+      rawTotalLineas !== null &&
+      rawTotalLineas !== undefined &&
+      rawTotalLineas !== '' &&
+      Number.isFinite(Number(rawTotalLineas))
+        ? Math.max(0, Number(rawTotalLineas))
+        : totalCalculado;
+    const moneda = typeof d.moneda === 'string' && d.moneda.trim() ? d.moneda.trim() : null;
 
     this.#carrito = {
       lineas,
       totalLineas,
+      moneda,
       momento: d.momento ?? null,
     };
     if (lineas.length === 0 && totalLineas === 0) {
@@ -421,12 +446,37 @@ class UcjcPedidos extends HTMLElement {
     </table>`;
   }
 
+  #pedidosCambiados() {
+    const visibles = this.#visibles();
+    const totalPedidos = visibles.length;
+    const ultimoPedidoId = totalPedidos > 0 ? visibles[0].pedidoId : null;
+    this.#ultimaSync = new Date().toISOString();
+
+    const detail = {
+      usuarioId: this.#usuarioId || null,
+      totalPedidos,
+      ultimoPedidoId,
+      momento: this.#ultimaSync,
+    };
+
+    this.#pintar();
+    this.#emitir(EVT_LIST, detail);
+  }
+
   #escuchar(evento, manejador) {
     if (window.ucjcCampus?.version === '1') {
       return window.ucjcCampus.escuchar(evento, manejador);
     }
     window.addEventListener(evento, manejador);
     return () => window.removeEventListener(evento, manejador);
+  }
+
+  #emitir(evento, detail) {
+    if (window.ucjcCampus?.version === '1' && typeof window.ucjcCampus.emitir === 'function') {
+      window.ucjcCampus.emitir(evento, detail);
+    } else {
+      window.dispatchEvent(new CustomEvent(evento, { detail }));
+    }
   }
 
   connectedCallback() {
@@ -442,6 +492,7 @@ class UcjcPedidos extends HTMLElement {
       this.#escuchar(EVT_CAMP, this.#onCamp),
       this.#escuchar(EVT_MON, this.#onMon),
       this.#escuchar(EVT_CAR, this.#onCar),
+      this.#escuchar(EVT_CAR2, this.#onCar),
       this.#escuchar(EVT_LIKE, this.#onLike),
       this.#escuchar(EVT_SEL, this.#onSel),
       this.#escuchar(EVT_CHECK, this.#onCheck),
@@ -516,12 +567,13 @@ class UcjcPedidos extends HTMLElement {
 
     const carritoHtml = (() => {
       if (!this.#carrito) return '';
-      const { lineas, totalLineas, momento } = this.#carrito;
+      const { lineas, totalLineas, moneda, momento } = this.#carrito;
       const totalUnidades = lineas.reduce((sum, l) => sum + (Number(l.cantidad) || 0), 0) || totalLineas;
       if (lineas.length === 0 && totalUnidades === 0) return '';
 
+      const monedaCarrito = moneda || this.#moneda.moneda || 'EUR';
       const detalleCarrito = lineas.length
-        ? this.#tablaProductosHtml(lineas, this.#moneda.moneda, t.precio, t, compacta)
+        ? this.#tablaProductosHtml(lineas, monedaCarrito, t.precio, t, compacta)
         : `<p class="sin-productos">${esc(t.sinDetalle)}</p>`;
 
       return `
@@ -598,6 +650,24 @@ class UcjcPedidos extends HTMLElement {
         </div>`;
     })();
 
+    const totalPedidos = visibles.length;
+    const ultimoPedidoId = totalPedidos > 0 ? visibles[0].pedidoId : null;
+    const momentoSyncHtml = this.#ultimaSync
+      ? ` · 🕒 <b data-sync-iso="${esc(this.#ultimaSync)}">${esc(this.#formatearFecha(this.#ultimaSync))}</b>`
+      : '';
+
+    const resumenSyncHtml = `
+      <div class="box2" data-resumen-pedidos data-total-pedidos="${totalPedidos}">
+        <span>
+          ${
+            totalPedidos > 0
+              ? `📦 ${esc(t.totalPedidos)} <b>${totalPedidos}</b> · ${esc(t.ultimoPedido)} <b>${esc(ultimoPedidoId)}</b>${momentoSyncHtml}`
+              : `📭 ${esc(t.totalPedidos)} <b>0</b> · <i>${esc(t.resumenSinPedidos)}</i>${momentoSyncHtml}`
+          }
+        </span>
+        <button type="button" data-a="refrescar" class="pildorabutton">🔄 ${esc(t.refrescar)}</button>
+      </div>`;
+
     this.shadowRoot.innerHTML = `
       <style>${css}</style>
       <div class="box" data-idioma="${esc(idioma)}" data-densidad="${esc(densidad)}">
@@ -608,6 +678,7 @@ class UcjcPedidos extends HTMLElement {
         ${preferenciasHtml}
         ${productoSeleccionadoHtml}
         <div class="box2" data-carrito>${carritoHtml || `<b class="carrito-letras">${esc(t.carritoVacio)}</b>`}</div>
+        ${resumenSyncHtml}
         <div class="box2${checkoutActivo ? ' box2-foco' : ''}" data-pedidos${checkoutActivo ? ' data-checkout-foco="true"' : ''}>
           ${pedidoEnCursoHtml}
           <ul>${lista}</ul>
@@ -615,6 +686,10 @@ class UcjcPedidos extends HTMLElement {
           <button type="button" data-a="toggle-campana">${esc(this.#mostrarCampana ? t.ocultarCampana : t.mostrarCampana)}</button>
         </div>
       </div>`;
+
+    this.shadowRoot.querySelector('[data-a="refrescar"]').onclick = () => {
+      this.#pedidosCambiados();
+    };
 
     this.shadowRoot.querySelector('[data-a="toggle-campana"]').onclick = () => {
       this.#mostrarCampana = !this.#mostrarCampana;
@@ -661,6 +736,7 @@ class UcjcPedidos extends HTMLElement {
             }
           ],
           totalLineas: 3,
+          moneda: 'EUR',
           momento: new Date().toISOString(),
         },
       });
